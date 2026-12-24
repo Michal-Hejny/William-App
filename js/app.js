@@ -1,8 +1,8 @@
 /**
- * KRÁLOVSKÁ KALKULAČKA KRMENÍ – UI ŘADIČ, ÚLOŽIŠTĚ A GRAFY
- * =========================================================
+ * WILLIAM – UI ŘADIČ, ÚLOŽIŠTĚ A GRAFY (MINIMALIST RESPONSIVE EDITION)
+ * ====================================================================
  * Plně datově řízené UI napojené na `WilliamCatalog` a `WilliamEngine`:
- *   - Automatická podpora více kvalitních značek krmiv (jakmile jich je v katalogu > 1, aktivuje filtr)
+ *   - Automatická podpora více kvalitních značek krmiv (aktivuje filtr při > 1 značce)
  *   - Dynamické vykreslování libovolného počtu doplňků stravy dle porce (snídaně / večeře / obě)
  *   - 100% zpětná kompatibilita se stávajícími daty v `localStorage` (`wk_*` klíče) i `?w=` odkazy
  */
@@ -20,6 +20,10 @@
   const MIN_WEIGHT_KG = 0.40;
   const MAX_WEIGHT_KG = 15.00;
 
+  const CHECK_ICON_SVG = `<svg class="check-box-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"/></svg>`;
+  const UNCHECK_ICON_SVG = `<svg class="check-box-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/></svg>`;
+  const REMOVE_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+
   let storagePersistent = false;
   let toastTimer = null;
 
@@ -32,7 +36,7 @@
     mealType: 'bf',     // 'bf' (60 %) | 'dn' (40 %)
     bcsOffset: 0.0,     // -0.10 | 0.0 | +0.10
     boost15: false,     // false | true (+15 %)
-    enabledSupplements: {}, // volitelná mapa { [supplementId]: boolean } pro budoucí přepínání doplňků
+    enabledSupplements: {},
     weighings: DEFAULT_WEIGHINGS.map(w => ({ ...w })),
     suppChecks: {
       date: Engine.getTodayLocalDate(),
@@ -98,7 +102,6 @@
       date: appState.suppChecks.date,
       byId: { ...appState.suppChecks.byId }
     };
-    // Zachování zpětné kompatibility pro legacy klíče ('movement', 'imuno')
     Object.values(Catalog.SUPPLEMENTS_BY_ID).forEach(supp => {
       if (supp.legacyCheckKey) {
         payload[supp.legacyCheckKey] = Boolean(appState.suppChecks.byId[supp.id]);
@@ -237,8 +240,8 @@
 
     if (!isMultiBrand && activeBrands.length === 1) {
       const singleBrand = activeBrands[0];
-      baseBadge.textContent = `🏅 ${singleBrand.name} · ověřená kvalita`;
-      topperBadge.textContent = `🏅 ${singleBrand.name} · 100% bez chemie`;
+      baseBadge.textContent = singleBrand.name;
+      topperBadge.textContent = singleBrand.name;
       baseBadge.style.display = 'inline-flex';
       topperBadge.style.display = 'inline-flex';
       baseFilterWrap.classList.remove('visible');
@@ -256,7 +259,7 @@
       sel.innerHTML = '';
       const allOpt = document.createElement('option');
       allOpt.value = 'all';
-      allOpt.textContent = 'Všechny ověřené kvalitní značky';
+      allOpt.textContent = 'Všechny ověřené značky';
       sel.appendChild(allOpt);
 
       activeBrands.forEach(b => {
@@ -349,12 +352,11 @@
     const thisMealItems = mealSupplements.itemsForThisMeal;
     const otherMealItems = mealSupplements.itemsForOtherMeal;
 
-    // Poznámka o doplňcích patřících k druhé denní porci
     if (otherMealItems.length > 0 && thisMealItems.length === 0) {
       const brandNames = [...new Set(otherMealItems.map(s => Catalog.SUPPLEMENT_BRANDS[s.brandId]?.name).filter(Boolean))];
-      const suppNames = otherMealItems.map(s => s.name).join(' + ');
+      const suppNames = otherMealItems.map(s => s.name).join(', ');
       const targetMealWord = isBreakfast ? 'k večeři' : 'ke snídani';
-      otherNoteEl.textContent = `ℹ️ Denní dávka doplňků ${brandNames.join(', ')} (${suppNames}) je v režimu nastavena 1× denně ${targetMealWord}.`;
+      otherNoteEl.textContent = `Doplňky ${brandNames.join(', ')} (${suppNames}) jsou nastaveny 1× denně ${targetMealWord}.`;
       otherNoteEl.style.display = 'block';
     } else {
       otherNoteEl.style.display = 'none';
@@ -369,7 +371,7 @@
     cardEl.style.display = 'flex';
     const brandNames = [...new Set(thisMealItems.map(it => Catalog.SUPPLEMENT_BRANDS[it.supplement.brandId]?.name).filter(Boolean))];
     const mealWord = isBreakfast ? 'ke snídani' : 'k večeři';
-    titleEl.textContent = `Nezapomeň přidat ${mealWord}${brandNames.length ? ` (${brandNames.join(', ')})` : ''}`;
+    titleEl.textContent = `Doplňky ${mealWord}${brandNames.length ? ` · ${brandNames.join(', ')}` : ''}`;
 
     rowsContainer.innerHTML = '';
     let doneCount = 0;
@@ -389,54 +391,45 @@
       const info = document.createElement('div');
       info.className = 'supplement-info';
 
-      const nameLine = document.createElement('div');
-      nameLine.className = 'supplement-name';
-      const iconSpan = document.createElement('span');
-      iconSpan.setAttribute('aria-hidden', 'true');
-      iconSpan.textContent = supp.icon;
+      const topLine = document.createElement('div');
+      topLine.className = 'supplement-top-line';
+
       const nameSpan = document.createElement('span');
       nameSpan.className = 'supplement-name-text';
-      nameSpan.textContent = supp.roleLabel ? `${supp.name} (${supp.roleLabel})` : supp.name;
-      nameLine.appendChild(iconSpan);
-      nameLine.appendChild(nameSpan);
+      nameSpan.textContent = supp.roleLabel ? `${supp.name} · ${supp.roleLabel}` : supp.name;
 
-      const doseLine = document.createElement('div');
+      const doseLine = document.createElement('span');
       doseLine.className = 'supplement-dose-line';
       const doseSpan = document.createElement('span');
+      doseSpan.className = 'supplement-dose-val';
       doseSpan.textContent = item.doseText;
       doseLine.appendChild(doseSpan);
 
       if (item.measureText) {
-        const scoopSpan = document.createElement('span');
-        scoopSpan.className = 'supplement-scoop';
-        scoopSpan.textContent = item.measureText;
-        doseLine.appendChild(scoopSpan);
+        const measureSpan = document.createElement('span');
+        measureSpan.className = 'supplement-measure-tag';
+        measureSpan.textContent = `(${item.measureText})`;
+        doseLine.appendChild(measureSpan);
       }
+
+      topLine.appendChild(nameSpan);
+      topLine.appendChild(doseLine);
 
       const subLine = document.createElement('div');
       subLine.className = 'supplement-sub';
       const subParts = [supp.summaryText, supp.administrationNote].filter(Boolean);
       subLine.textContent = subParts.join(' · ');
 
-      info.appendChild(nameLine);
-      info.appendChild(doseLine);
+      info.appendChild(topLine);
       info.appendChild(subLine);
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `supp-check-btn${isChecked ? ' checked' : ''}`;
       btn.setAttribute('aria-pressed', String(isChecked));
-      btn.setAttribute('aria-label', `${isChecked ? 'Odebrat označení' : 'Označit jako přidáno'}: ${supp.name} (${item.doseText})`);
+      btn.setAttribute('aria-label', `${isChecked ? 'Zrušit označení' : 'Označit jako přidáno'}: ${supp.name} (${item.doseText})`);
+      btn.innerHTML = `${isChecked ? CHECK_ICON_SVG : UNCHECK_ICON_SVG}<span>${isChecked ? 'Přidáno' : 'Přidat'}</span>`;
       btn.addEventListener('click', () => toggleSupplementCheck(supp.id));
-
-      const btnIcon = document.createElement('span');
-      btnIcon.setAttribute('aria-hidden', 'true');
-      btnIcon.textContent = isChecked ? '✓' : '☐';
-      const btnText = document.createElement('span');
-      btnText.textContent = isChecked ? 'Přidáno' : 'Přidat';
-
-      btn.appendChild(btnIcon);
-      btn.appendChild(btnText);
 
       row.appendChild(info);
       row.appendChild(btn);
@@ -445,8 +438,8 @@
 
     const totalCount = thisMealItems.length;
     const allDone = doneCount === totalCount;
-    badgeEl.textContent = allDone ? '✅ Vše přidáno' : `${doneCount} / ${totalCount} přidáno`;
-    badgeEl.className = `supplements-badge${allDone ? ' all-done' : ''}`;
+    badgeEl.textContent = allDone ? 'Hotovo' : `${doneCount} / ${totalCount} přidáno`;
+    badgeEl.className = `supplements-progress${allDone ? ' all-done' : ''}`;
     footnoteEl.textContent = Array.from(footnotes).join(' · ');
   }
 
@@ -460,20 +453,15 @@
 
     const { norms, caPer1000, pPer1000, ratioFormatted, vitD3Per1000, vitD3DeficitPct, suppVitD3Iu, mineralIssues, isCritical } = evalInfo;
 
-    let html = `
-      <div class="deficiency-title">
-        <span aria-hidden="true">${isCritical ? '🚨' : '⚠️'}</span>
-        <span>Analýza vařené porce pro rostoucí štěně (FEDIAF 2025)</span>
-      </div>
-    `;
+    let html = `<div class="deficiency-title">Nutriční hodnocení vařené porce pro štěně (FEDIAF 2025)</div>`;
 
     if (mainFood.highFat) {
       html += `
         <div class="deficiency-section deficiency-section-highlight">
-          <strong>🐟 Specifické varování – ${escapeHtml(mainFood.name)}:</strong>
+          <strong>Upozornění k receptuře – ${escapeHtml(mainFood.name)}</strong>
           <ul class="deficiency-list">
-            <li>Kriticky nízký vápník i fosfor (pouze <strong>0,18 % Ca a 0,18 % P</strong>, poměr <strong>Ca:P 1,00 : 1</strong>).</li>
-            <li>Velmi vysoký obsah tuku (<strong>${String(mainFood.fatPct).replace('.', ',')} %</strong>) – nevhodné pro každodenní krmení štěněte jezevčíka (zátěž slinivky a riziko ukládání tuku).</li>
+            <li>Nízký obsah vápníku i fosforu (<strong>0,18 % Ca a 0,18 % P</strong>, poměr <strong>Ca:P 1,00 : 1</strong>).</li>
+            <li>Vysoký podíl tuku (<strong>${String(mainFood.fatPct).replace('.', ',')} %</strong>) – nevhodné jako každodenní základ u štěněte jezevčíka.</li>
           </ul>
         </div>
       `;
@@ -481,10 +469,10 @@
 
     html += `
       <div class="deficiency-section">
-        <strong>🦴 Vápník &amp; Fosfor této porce (Ca: ${caPer1000.toFixed(2).replace('.', ',')} g · P: ${pPer1000.toFixed(2).replace('.', ',')} g / 1000 kcal · Ca:P ${ratioFormatted.replace('.', ',')} : 1):</strong>
+        <strong>Vápník a fosfor (Ca ${caPer1000.toFixed(2).replace('.', ',')} g · P ${pPer1000.toFixed(2).replace('.', ',')} g / 1000 kcal · Ca:P ${ratioFormatted.replace('.', ',')} : 1)</strong>
     `;
     if (mineralIssues.length === 0) {
-      html += `<span>✅ Vápník, fosfor i poměr Ca:P této receptury splňují normu ${escapeHtml(norms.shortStageLabel)}.</span>`;
+      html += `<span>Vápník, fosfor i poměr Ca:P této porce odpovídají normě ${escapeHtml(norms.shortStageLabel)}.</span>`;
     } else {
       html += `<ul class="deficiency-list">${mineralIssues.map(m => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`;
     }
@@ -496,14 +484,14 @@
 
     html += `
       <div class="deficiency-section">
-        <strong>💊 Vitamín D3, stopové prvky &amp; probiotika v přepočtu na 1000 kcal:</strong>
+        <strong>Vitamín D3, stopové prvky a probiotika na 1000 kcal</strong>
         <ul class="deficiency-list">
-          <li>Vařená potrava Yoggies obsahuje deklarované vitamíny a stopové prvky (${mainFood.vitD3IuPerKg || 175} IU vit. D3/kg), po přepočtu na energetickou hustotu však tato porce dodá jen <strong>${Math.round(vitD3Per1000)} IU vit. D3 / 1000 kcal</strong>${suppD3Note} oproti štěněcímu minimu FEDIAF <strong>138 IU / 1000 kcal</strong>${vitD3DeficitPct > 0 ? ` (chybí ${vitD3DeficitPct} %)` : ''}.</li>
-          <li>Stopové prvky ve vařené řadě (<strong>zinek, železo, měď, jód, selen</strong>) pokrývají po přepočtu na 1000 kcal zhruba 30–45 % přísné normy pro růst štěněte a chybí <strong>živá probiotika</strong> z granulí Yoggies MINI.</li>
+          <li>Deklarovaných ${mainFood.vitD3IuPerKg || 175} IU vit. D3/kg odpovídá v této porci <strong>${Math.round(vitD3Per1000)} IU vit. D3 / 1000 kcal</strong>${suppD3Note} oproti štěněcímu minimu FEDIAF <strong>138 IU / 1000 kcal</strong>${vitD3DeficitPct > 0 ? ` (−${vitD3DeficitPct} %)` : ''}.</li>
+          <li>Stopové prvky (<strong>zinek, železo, měď, jód, selen</strong>) pokrývají na 1000 kcal přibližně 30–45 % normy pro růst štěněte a chybí <strong>živá probiotika</strong> z granulí MINI.</li>
         </ul>
       </div>
       <div class="deficiency-rec">
-        💡 Doporučení: Vařenou stravu používejte pro zpestření a střídejte ji s kompletními granulemi Yoggies MINI (např. 1 porce vařená – ideálně Kuřecí nebo Vepřové s rýží –, 1 porce granule).
+        Doporučení: Vařenou stravu střídejte s kompletními granulemi Yoggies MINI (např. 1 porce vařená, 1 porce granule).
       </div>
     `;
 
@@ -515,7 +503,7 @@
   /* ==========================================================================
    * 4. HLAVNÍ PŘEPOČET A AKTUALIZACE UI
    * ========================================================================== */
-  function setToggleButtonState(btn, isActive) {
+  function setChoiceButtonState(btn, isActive) {
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-pressed', String(isActive));
   }
@@ -534,21 +522,21 @@
     const mealShare = isBreakfast ? 0.60 : 0.40;
     const mealTargetKcal = dailyKcal * mealShare;
 
-    // 1. Hlavička (Status Bar)
+    // 1. Hlavička
     document.getElementById('status-age').textContent = Engine.formatAgeCzech(todayStr);
     document.getElementById('status-weight').textContent = `${projectedKg.toFixed(2).replace('.', ',')} kg`;
-    document.getElementById('status-kcal').textContent = `${Math.round(dailyKcal)} kcal/den`;
+    document.getElementById('status-kcal').textContent = `${Math.round(dailyKcal)} kcal`;
 
     // 2. Přepínače porce a +15 %
-    setToggleButtonState(document.getElementById('btn-meal-bf'), isBreakfast);
-    setToggleButtonState(document.getElementById('btn-meal-dn'), !isBreakfast);
+    setChoiceButtonState(document.getElementById('btn-meal-bf'), isBreakfast);
+    setChoiceButtonState(document.getElementById('btn-meal-dn'), !isBreakfast);
 
     const boostBtn = document.getElementById('btn-boost-15');
     boostBtn.classList.toggle('active', appState.boost15);
     boostBtn.setAttribute('aria-pressed', String(appState.boost15));
-    document.getElementById('boost-pill-label').textContent = appState.boost15 ? 'ZAPNUTO (+15 %)' : 'VYPNUTO';
+    document.getElementById('boost-pill-label').textContent = appState.boost15 ? '+15 % aktivní' : 'Vypnuto';
 
-    // 3. Doplňky stravy pro vybranou porci (vstupují do minerální a kalorické bilance porce!)
+    // 3. Doplňky stravy pro vybranou porci
     const activeSupps = Catalog.getActiveSupplements(appState.enabledSupplements);
     const mealSupplements = Engine.computeMealSupplements(
       activeSupps,
@@ -558,7 +546,7 @@
       mealShare
     );
 
-    // 4. Výpočet bezpečné gramáže ochucovadla a hlavního jídla
+    // 4. Bezpečná gramáž ochucovadla a hlavního krmiva
     const mainObj = Catalog.BASE_FOODS_BY_ID[Catalog.resolveBaseFoodId(appState.selectedBase)];
     const topperObj = Catalog.TOPPERS_BY_ID[Catalog.resolveTopperId(appState.selectedTopper)];
 
@@ -584,9 +572,9 @@
     const btnTopperHalf = document.getElementById('btn-topper-half');
     const btnTopperFull = document.getElementById('btn-topper-full');
 
-    setToggleButtonState(btnTopperNone, appState.topperMode === 'none');
-    setToggleButtonState(btnTopperHalf, appState.topperMode === 'half');
-    setToggleButtonState(btnTopperFull, appState.topperMode === 'full');
+    setChoiceButtonState(btnTopperNone, appState.topperMode === 'none');
+    setChoiceButtonState(btnTopperHalf, appState.topperMode === 'half');
+    setChoiceButtonState(btnTopperFull, appState.topperMode === 'full');
 
     btnTopperHalf.disabled = isNoneTopper || maxSafeG === 0;
     btnTopperFull.disabled = isNoneTopper || maxSafeG === 0;
@@ -604,7 +592,7 @@
     const rawMainG = (remKcal / mainObj.kcal) * 100.0;
     const roundedMainG = Math.round(rawMainG);
 
-    // 5. Nutriční vyhodnocení naservírované misky
+    // 5. Nutriční vyhodnocení misky
     const evalInfo = Engine.evaluateServedBowl(
       mainObj,
       rawMainG,
@@ -614,31 +602,32 @@
       ageWeeks
     );
 
-    // 6. Výsledková karta (Co navážit do misky)
-    const baseMealLabel = isBreakfast ? 'Snídaně (60 %)' : 'Večeře (40 %)';
+    // 6. Výpis výsledku
+    const baseMealLabel = isBreakfast ? 'Snídaně · 60 %' : 'Večeře · 40 %';
     document.getElementById('readout-meal-label').textContent = appState.boost15
       ? `${baseMealLabel} · +15 %`
       : baseMealLabel;
 
     document.getElementById('readout-kibble-name').textContent = mainObj.name;
     document.getElementById('readout-kibble-g').textContent = String(roundedMainG);
-    document.getElementById('readout-kibble-exact').textContent = `přesně ${rawMainG.toFixed(1).replace('.', ',')} g (${Math.round(remKcal)} kcal)`;
+    document.getElementById('readout-kibble-exact').textContent = `${rawMainG.toFixed(1).replace('.', ',')} g · ${Math.round(remKcal)} kcal`;
 
-    document.getElementById('readout-topper-name').textContent = topperObj.name;
+    document.getElementById('readout-topper-name').textContent = isNoneTopper ? 'Ochucovadlo' : topperObj.name;
     document.getElementById('readout-topper-g').textContent = String(actualTopperG);
     if (isNoneTopper || actualTopperG === 0) {
       document.getElementById('readout-topper-exact').textContent = 'bez ochucovadla';
     } else if (topperObj.category === 'omacka') {
-      document.getElementById('readout-topper-exact').textContent = `přesně ${actualTopperG} g (≈ ${actualTopperG} ml · ${Math.round(topperKcal)} kcal)`;
+      document.getElementById('readout-topper-exact').textContent = `${actualTopperG} g (≈ ${actualTopperG} ml) · ${Math.round(topperKcal)} kcal`;
     } else {
-      document.getElementById('readout-topper-exact').textContent = `přesně ${actualTopperG} g (${Math.round(topperKcal)} kcal)`;
+      document.getElementById('readout-topper-exact').textContent = `${actualTopperG} g · ${Math.round(topperKcal)} kcal`;
     }
 
-    // 7. Vykreslení doplňků stravy
+    // 7. Doplňky stravy
     renderSupplementsUI(mealSupplements, isBreakfast);
 
-    // 8. Odznak bezpečnosti a případná karta analýzy vařené stravy
+    // 8. Stavový řádek a případná analýza vařené stravy
     const badgeEl = document.getElementById('reassurance-badge');
+    const badgeTextEl = document.getElementById('reassurance-text');
     const ratioDisplay = evalInfo.ratioFormatted.replace('.', ',');
     const stageText = evalInfo.norms.shortStageLabel;
 
@@ -646,32 +635,30 @@
 
     if (mainObj.isCooked) {
       if (evalInfo.severity === 'danger') {
-        badgeEl.className = 'reassurance-badge danger';
-        badgeEl.textContent = `🚨 Nevyvážená pro trvalý růst štěněte (Ca:P ${ratioDisplay} : 1 · ${stageText})`;
+        badgeEl.className = 'status-banner danger';
+        badgeTextEl.textContent = `Nevyvážené pro trvalý růst štěněte · Ca:P ${ratioDisplay} : 1 (${stageText})`;
       } else {
-        badgeEl.className = 'reassurance-badge warn';
-        badgeEl.textContent = `⚠️ Vařená strava – vhodná ke střídání s granulemi (Ca:P ${ratioDisplay} : 1 · viz analýza níže)`;
+        badgeEl.className = 'status-banner warn';
+        badgeTextEl.textContent = `Vařená strava ke střídání s granulemi · Ca:P ${ratioDisplay} : 1`;
       }
     } else if (evalInfo.severity === 'danger') {
-      badgeEl.className = 'reassurance-badge danger';
-      badgeEl.textContent = `🚨 Mimo minerální normu štěněte (Ca:P ${ratioDisplay} : 1 · ${stageText})`;
+      badgeEl.className = 'status-banner danger';
+      badgeTextEl.textContent = `Mimo minerální normu štěněte · Ca:P ${ratioDisplay} : 1 (${stageText})`;
     } else {
-      badgeEl.className = 'reassurance-badge';
-      badgeEl.textContent = `✅ Bezpečná dávka pro kosti a páteř (Ca:P ${ratioDisplay} : 1 · ${stageText})`;
+      badgeEl.className = 'status-banner';
+      badgeTextEl.textContent = `V normě pro kosti a páteř · Ca:P ${ratioDisplay} : 1 (${stageText})`;
     }
 
-    // Varování pro věk pod doporučenou hranicí (např. vařená potrava < 13 týdnů)
     const minAgeReq = Math.max(
       mainObj.minRecommendedAgeWeeks || 8,
       actualTopperG > 0 ? (topperObj.minRecommendedAgeWeeks || 8) : 8
     );
-    const varnaWarn = document.getElementById('varna-warning');
-    varnaWarn.style.display = (ageWeeks < minAgeReq) ? 'flex' : 'none';
+    document.getElementById('varna-warning').style.display = (ageWeeks < minAgeReq) ? 'flex' : 'none';
 
     // 9. Záložka 2: Kalibrace BCS, upozornění, historie a SVG graf
-    setToggleButtonState(document.getElementById('btn-bcs-slim'), appState.bcsOffset === 0.10);
-    setToggleButtonState(document.getElementById('btn-bcs-ideal'), appState.bcsOffset === 0);
-    setToggleButtonState(document.getElementById('btn-bcs-heavy'), appState.bcsOffset === -0.10);
+    setChoiceButtonState(document.getElementById('btn-bcs-slim'), appState.bcsOffset === 0.10);
+    setChoiceButtonState(document.getElementById('btn-bcs-ideal'), appState.bcsOffset === 0);
+    setChoiceButtonState(document.getElementById('btn-bcs-heavy'), appState.bcsOffset === -0.10);
 
     const { stagnated } = Engine.analyzeGrowthTrend(appState.weighings);
     document.getElementById('stagnation-alert').style.display = stagnated ? 'flex' : 'none';
@@ -690,7 +677,7 @@
   }
 
   /* ==========================================================================
-   * 5. OVLÁDÁNÍ ZÁLOŽEK, VÁŽENÍ, GRAFU A SDÍLENÍ S PARTNEREM
+   * 5. OVLÁDÁNÍ ZÁLOŽEK, VÁŽENÍ, GRAFU A SDÍLENÍ
    * ========================================================================== */
   function switchTab(tabId, moveFocus = false) {
     const isBowl = tabId === 'bowl-tab';
@@ -733,23 +720,23 @@
     const noteInput = document.getElementById('input-weigh-note').value.trim();
 
     if (!dateInput || !/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
-      showToast('⚠️ Prosím vyberte platné datum vážení');
+      showToast('Vyberte platné datum vážení.');
       return;
     }
 
     if (Engine.diffCalendarDays(Engine.BIRTH_DATE_STR, dateInput) < 0) {
-      showToast('⚠️ Datum vážení nemůže být před narozením Williama (31. 8. 2026)');
+      showToast('Datum vážení nemůže být před narozením (31. 8. 2026).');
       return;
     }
 
     const todayStr = Engine.getTodayLocalDate();
     if (Engine.diffCalendarDays(todayStr, dateInput) > 1) {
-      showToast('⚠️ Nelze zadat vážení do budoucnosti');
+      showToast('Nelze zadat vážení do budoucnosti.');
       return;
     }
 
     if (Number.isNaN(weightInput) || weightInput < MIN_WEIGHT_KG || weightInput > MAX_WEIGHT_KG) {
-      showToast('⚠️ Zadejte platnou hmotnost v rozmezí 0,40 – 15,00 kg');
+      showToast('Zadejte hmotnost v rozmezí 0,40 až 15,00 kg.');
       return;
     }
 
@@ -773,18 +760,18 @@
 
     document.getElementById('input-weigh-kg').value = '';
     document.getElementById('input-weigh-note').value = '';
-    showToast(saved ? '✅ Vážení bylo úspěšně uloženo!' : '⚠️ V náhledu bez úložiště je vážení uloženo jen dočasně');
+    showToast(saved ? 'Vážení uloženo.' : 'Vážení uloženo pouze pro tuto relaci.');
   }
 
   function deleteWeighingRecord(id) {
     if (appState.weighings.length <= 1) {
-      showToast('⚠️ Nelze smazat poslední zbývající záznam vážení');
+      showToast('Poslední záznam vážení nelze odstranit.');
       return;
     }
     appState.weighings = appState.weighings.filter(w => w.id !== id);
     saveStateToLocalStorage();
     updateUI();
-    showToast('🗑️ Záznam vážení byl odstraněn');
+    showToast('Záznam odstraněn.');
   }
 
   function renderHistoryList() {
@@ -801,7 +788,7 @@
 
       const dateEl = document.createElement('div');
       dateEl.className = 'history-date';
-      dateEl.textContent = `${w.date} (${Engine.formatAgeCzech(w.date)})`;
+      dateEl.textContent = `${w.date} · ${Engine.formatAgeCzech(w.date)}`;
 
       const noteDiv = document.createElement('div');
       noteDiv.className = 'history-note';
@@ -820,7 +807,7 @@
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'delete-btn';
-      delBtn.textContent = '✕';
+      delBtn.innerHTML = REMOVE_ICON_SVG;
       delBtn.setAttribute('aria-label', `Odstranit vážení ${w.weight.toFixed(2)} kg ze dne ${w.date}`);
       delBtn.addEventListener('click', () => deleteWeighingRecord(w.id));
 
@@ -838,9 +825,9 @@
     const adultKg = Engine.estimateAdultWeight(weighings);
     document.getElementById('chart-adult-kg').textContent = `~${adultKg.toFixed(2).replace('.', ',')} kg`;
 
-    const svgWidth = 360;
-    const svgHeight = 200;
-    const padding = { top: 20, right: 20, bottom: 30, left: 36 };
+    const svgWidth = 380;
+    const svgHeight = 210;
+    const padding = { top: 18, right: 18, bottom: 28, left: 38 };
     const chartW = svgWidth - padding.left - padding.right;
     const chartH = svgHeight - padding.top - padding.bottom;
 
@@ -858,24 +845,23 @@
       return padding.top + chartH - ((clampedKg - minKg) / (maxKg - minKg)) * chartH;
     }
 
-    let svgInner = `<title>Růstová křivka Williama od 8. do 52. týdne věku s odhadem dospělé váhy ${adultKg.toFixed(2)} kg</title>`;
+    let svgInner = `<title>Růstová křivka od 8. do 52. týdne věku s odhadem dospělé váhy ${adultKg.toFixed(2)} kg</title>`;
 
     const ySteps = 4;
     for (let i = 0; i <= ySteps; i++) {
       const kgVal = minKg + (i / ySteps) * (maxKg - minKg);
       const y = getY(kgVal);
-      svgInner += `<line x1="${padding.left}" y1="${y}" x2="${svgWidth - padding.right}" y2="${y}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2,2"/>`;
-      svgInner += `<text x="${padding.left - 6}" y="${y + 3.5}" font-size="9" fill="#64748b" text-anchor="end">${kgVal.toFixed(1).replace('.', ',')}</text>`;
+      svgInner += `<line x1="${padding.left}" y1="${y}" x2="${svgWidth - padding.right}" y2="${y}" stroke="#e5e7eb" stroke-width="1"/>`;
+      svgInner += `<text x="${padding.left - 8}" y="${y + 3.5}" font-size="9.5" fill="#6b7280" text-anchor="end">${kgVal.toFixed(1).replace('.', ',')}</text>`;
     }
 
     const xWeeks = [8, 16, 26, 36, 52];
     xWeeks.forEach(w => {
       const x = getX(w);
-      svgInner += `<line x1="${x}" y1="${padding.top}" x2="${x}" y2="${padding.top + chartH}" stroke="#f1f5f9" stroke-width="1"/>`;
-      svgInner += `<text x="${x}" y="${svgHeight - 10}" font-size="9" fill="#64748b" text-anchor="middle">${w}.t</text>`;
+      svgInner += `<text x="${x}" y="${svgHeight - 8}" font-size="9.5" fill="#6b7280" text-anchor="middle">${w}. týden</text>`;
     });
 
-    // Spojitá referenční křivka FEDIAF 2025 ukotvená na posledním vážení
+    // Projekční křivka FEDIAF 2025
     let curvePath = '';
     for (let w = minW; w <= maxW; w += 0.5) {
       const projKg = Engine.getProjectedWeightAtWeeks(w, weighings);
@@ -883,9 +869,9 @@
       const y = getY(projKg);
       curvePath += (w === minW ? `M ${x.toFixed(2)} ${y.toFixed(2)}` : ` L ${x.toFixed(2)} ${y.toFixed(2)}`);
     }
-    svgInner += `<path d="${curvePath}" fill="none" stroke="#047857" stroke-width="2.5" stroke-dasharray="4,3"/>`;
+    svgInner += `<path d="${curvePath}" fill="none" stroke="#14362b" stroke-width="2" stroke-dasharray="4,3"/>`;
 
-    // Naměřená vážení (opraveno: první viditelný bod vždy začíná příkazem 'M', i když existuje záznam < 8. týdne)
+    // Naměřená vážení
     const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date));
     let measuredPath = '';
     let hasMoved = false;
@@ -899,7 +885,7 @@
       }
     });
     if (measuredPath) {
-      svgInner += `<path d="${measuredPath}" fill="none" stroke="#d4af37" stroke-width="2"/>`;
+      svgInner += `<path d="${measuredPath}" fill="none" stroke="#111827" stroke-width="1.75"/>`;
     }
 
     sorted.forEach(wObj => {
@@ -907,19 +893,19 @@
       if (wAge >= minW && wAge <= maxW) {
         const x = getX(wAge);
         const y = getY(wObj.weight);
-        svgInner += `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="4" fill="#d4af37" stroke="#022c22" stroke-width="1.5"/>`;
+        svgInner += `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3.5" fill="#111827" stroke="#ffffff" stroke-width="1.5"/>`;
       }
     });
 
-    // Značka dnešního dne
+    // Dnešní bod
     const todayStr = Engine.getTodayLocalDate();
     const todayAge = Engine.getAgeInWeeks(todayStr);
     if (todayAge >= minW && todayAge <= maxW) {
       const todayKg = Engine.getProjectedWeight(todayStr, weighings);
       const xToday = getX(todayAge);
       const yToday = getY(todayKg);
-      svgInner += `<line x1="${xToday.toFixed(2)}" y1="${padding.top}" x2="${xToday.toFixed(2)}" y2="${padding.top + chartH}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="2,2"/>`;
-      svgInner += `<circle cx="${xToday.toFixed(2)}" cy="${yToday.toFixed(2)}" r="6" fill="#f59e0b" stroke="#ffffff" stroke-width="2"/>`;
+      svgInner += `<line x1="${xToday.toFixed(2)}" y1="${padding.top}" x2="${xToday.toFixed(2)}" y2="${padding.top + chartH}" stroke="#9ca3af" stroke-width="1" stroke-dasharray="2,2"/>`;
+      svgInner += `<circle cx="${xToday.toFixed(2)}" cy="${yToday.toFixed(2)}" r="5" fill="#14362b" stroke="#ffffff" stroke-width="2"/>`;
     }
 
     svg.innerHTML = svgInner;
@@ -958,9 +944,9 @@
         document.body.removeChild(dummy);
       }
 
-      showToast('📋 Odkaz pro partnera zkopírován do schránky!');
+      showToast('Synchronizační odkaz zkopírován do schránky.');
     } catch (_) {
-      showToast('⚠️ Nepodařilo se zkopírovat odkaz');
+      showToast('Nepodařilo se zkopírovat odkaz.');
     }
   }
 
@@ -979,7 +965,7 @@
             appState.bcsOffset = parsed.b;
           }
           saveStateToLocalStorage();
-          showToast('✅ Vážení synchronizována z partnerova odkazu!');
+          showToast('Historie vážení byla synchronizována z odkazu.');
           const cleanUrl = `${window.location.origin}${window.location.pathname}`;
           window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
         }
@@ -996,18 +982,20 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toast.classList.remove('show');
-    }, 3200);
+    }, 3000);
   }
 
   /* ==========================================================================
    * 6. INICIALIZACE A POSLUCHAČE UDÁLOSTÍ
    * ========================================================================== */
   function bindEvents() {
-    document.getElementById('btn-weigh-shortcut').addEventListener('click', () => switchTab('weight-tab', true));
+    document.getElementById('btn-weigh-shortcut').addEventListener('click', () => {
+      switchTab('weight-tab');
+      document.getElementById('input-weigh-kg').focus();
+    });
     document.getElementById('tab-btn-bowl').addEventListener('click', () => switchTab('bowl-tab'));
     document.getElementById('tab-btn-weight').addEventListener('click', () => switchTab('weight-tab'));
 
-    // Klávesnicová navigace šipkami mezi záložkami (ARIA Authoring Practices)
     document.querySelector('.nav-tabs').addEventListener('keydown', e => {
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();

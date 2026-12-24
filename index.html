@@ -3,14 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Královská kalkulačka krmení – William I. Magic Heart von Diamond</title>
-  <meta name="description" content="Přesná štěněcí kalkulačka krmení, minerálů (FEDIAF 2025) a růstové křivky pro jezevčíka Williama I. Magic Heart von Diamond.">
+  <title>William – Kalkulačka krmení</title>
+  <meta name="description" content="Kalkulačka krmné dávky, minerálů (FEDIAF 2025) a růstové křivky pro jezevčíka Williama I. Magic Heart von Diamond.">
 
-  <!-- PWA & Mobile Header Tags -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#022c22">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f6f7f6">
 
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
@@ -19,353 +18,341 @@
 </head>
 <body>
 
-<div class="app-container">
+<div class="app-shell">
 
-  <!-- Royal Header -->
-  <header>
-    <div class="header-crown-wrap">
-      <svg class="header-crown-icon" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-        <path d="M20 70 L25 35 L40 50 L50 25 L60 50 L75 35 L80 70 Z" fill="#d4af37" stroke="#f59e0b" stroke-width="3"/>
-        <circle cx="25" cy="32" r="4" fill="#fbbf24"/>
-        <circle cx="50" cy="22" r="4" fill="#fbbf24"/>
-        <circle cx="75" cy="32" r="4" fill="#fbbf24"/>
-        <rect x="22" y="72" width="56" height="8" rx="3" fill="#f59e0b"/>
-      </svg>
-      <div class="header-subtitle">Královská kalkulačka krmení</div>
+  <!-- Minimal Header -->
+  <header class="top-header">
+    <div class="header-bar">
+      <div class="identity-block">
+        <span class="eyebrow">Výživový plán štěněte</span>
+        <h1>William I. Magic Heart von Diamond</h1>
+        <p class="dog-meta">Jezevčík krátkosrstý trpasličí / králičí · nar. 31. 8. 2026</p>
+      </div>
+
+      <div class="nav-tabs" role="tablist" aria-label="Hlavní sekce kalkulačky">
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn active"
+          id="tab-btn-bowl"
+          aria-selected="true"
+          aria-controls="bowl-tab"
+          tabindex="0"
+        >
+          Krmná dávka
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="tab-btn"
+          id="tab-btn-weight"
+          aria-selected="false"
+          aria-controls="weight-tab"
+          tabindex="-1"
+        >
+          Růst a vážení
+        </button>
+      </div>
     </div>
-    <h1>William I. Magic Heart von Diamond</h1>
-    <div class="header-dog-name">Jezevčík krátkosrstý trpasličí / králičí (nar. 31. 8. 2026)</div>
 
-    <!-- Status Bar -->
-    <div class="status-bar" aria-label="Aktuální přehled Williama">
-      <div class="status-item">
-        <span class="status-label">Dnešní věk</span>
-        <span class="status-value" id="status-age">--</span>
+    <div class="metrics-strip" aria-label="Aktuální přehled">
+      <div class="metric-cell">
+        <span class="metric-label">Věk</span>
+        <span class="metric-value" id="status-age">--</span>
       </div>
-      <div class="status-item status-item-bordered">
-        <span class="status-label">Váha k dnešku</span>
-        <span class="status-value">
-          <span id="status-weight">--</span>
-          <button type="button" class="weigh-pill-btn" id="btn-weigh-shortcut">
-            <span aria-hidden="true">⚖️</span> Převážit
-          </button>
-        </span>
+      <div class="metric-cell">
+        <span class="metric-label">Odhad váhy dnes</span>
+        <div class="metric-value-row">
+          <span class="metric-value" id="status-weight">--</span>
+          <button type="button" class="link-btn" id="btn-weigh-shortcut">Zapsat váhu</button>
+        </div>
       </div>
-      <div class="status-item">
-        <span class="status-label">Cíl energie</span>
-        <span class="status-value" id="status-kcal">--</span>
+      <div class="metric-cell">
+        <span class="metric-label">Denní cíl energie</span>
+        <span class="metric-value" id="status-kcal">--</span>
       </div>
     </div>
   </header>
 
-  <!-- Navigation Tabs (Strictly 2 Tabs) -->
-  <div class="nav-tabs" role="tablist" aria-label="Hlavní sekce kalkulačky">
-    <button
-      type="button"
-      role="tab"
-      class="tab-btn active"
-      id="tab-btn-bowl"
-      aria-selected="true"
-      aria-controls="bowl-tab"
-      tabindex="0"
-    >
-      <span aria-hidden="true">🥣</span> Miska
-    </button>
-    <button
-      type="button"
-      role="tab"
-      class="tab-btn"
-      id="tab-btn-weight"
-      aria-selected="false"
-      aria-controls="weight-tab"
-      tabindex="-1"
-    >
-      <span aria-hidden="true">📈</span> Růst &amp; Vážení
-    </button>
-  </div>
-
   <main>
-    <!-- TAB 1: MISKA -->
+    <!-- TAB 1: KRMNÁ DÁVKA -->
     <section class="tab-content active" id="bowl-tab" role="tabpanel" aria-labelledby="tab-btn-bowl">
+      <div class="workspace-grid">
 
-      <!-- Step 1: Výběr porce + Boost +15% -->
-      <div class="card">
-        <div class="card-title">
-          <span class="card-title-icon" aria-hidden="true">1️⃣</span> Krok 1: Výběr porce
-        </div>
-        <div class="btn-grid-2" role="group" aria-label="Výběr denní porce">
-          <button type="button" class="toggle-btn active" id="btn-meal-bf" aria-pressed="true">
-            <span><span aria-hidden="true">🌅</span> Snídaně</span>
-            <span class="btn-subtext">60 % denní dávky</span>
-          </button>
-          <button type="button" class="toggle-btn" id="btn-meal-dn" aria-pressed="false">
-            <span><span aria-hidden="true">🌙</span> Večeře</span>
-            <span class="btn-subtext">40 % denní dávky</span>
-          </button>
-        </div>
-        <button type="button" class="boost-toggle-btn" id="btn-boost-15" aria-pressed="false">
-          <span><span aria-hidden="true">➕</span> Přidat +15 % krmné dávky</span>
-          <span class="boost-pill" id="boost-pill-label">VYPNUTO</span>
-        </button>
-      </div>
+        <!-- Left Column: Controls -->
+        <div class="column-stack">
 
-      <!-- Step 2: Hlavní jídlo (připraveno na více kvalitních značek) -->
-      <div class="card">
-        <div class="card-header-row">
-          <div class="card-title">
-            <span class="card-title-icon" aria-hidden="true">2️⃣</span> Krok 2: Hlavní jídlo (Granule / Vařená)
+          <!-- Porce -->
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Porce</h2>
+            </div>
+            <div class="seg-grid-2" role="group" aria-label="Výběr denní porce">
+              <button type="button" class="choice-btn active" id="btn-meal-bf" aria-pressed="true">
+                <span>Snídaně</span>
+                <span class="choice-sub">60 % denní dávky</span>
+              </button>
+              <button type="button" class="choice-btn" id="btn-meal-dn" aria-pressed="false">
+                <span>Večeře</span>
+                <span class="choice-sub">40 % denní dávky</span>
+              </button>
+            </div>
+            <button type="button" class="switch-row-btn" id="btn-boost-15" aria-pressed="false">
+              <span>Navýšit krmnou dávku o +15 %</span>
+              <span class="switch-indicator" id="boost-pill-label">Vypnuto</span>
+            </button>
           </div>
-          <span class="brand-quality-badge" id="base-brand-badge">🏅 Yoggies · ověřená kvalita</span>
-        </div>
-        <div class="brand-filter-wrap" id="base-brand-filter-wrap">
-          <label for="base-brand-select">Značka hlavního krmiva (pouze ověřené značky)</label>
-          <select id="base-brand-select"></select>
-        </div>
-        <div>
-          <label for="kibble-select" class="sr-only">Vyberte hlavní krmivo</label>
-          <select id="kibble-select"></select>
-        </div>
-      </div>
 
-      <!-- Step 3: Ochucovadlo (připraveno na více kvalitních značek) -->
-      <div class="card">
-        <div class="card-header-row">
-          <div class="card-title">
-            <span class="card-title-icon" aria-hidden="true">3️⃣</span> Krok 3: Ochucovadlo do misky
-          </div>
-          <span class="brand-quality-badge" id="topper-brand-badge">🏅 Yoggies · 100% bez chemie</span>
-        </div>
-        <div class="brand-filter-wrap" id="topper-brand-filter-wrap">
-          <label for="topper-brand-select">Značka ochucovadla (pouze ověřené značky)</label>
-          <select id="topper-brand-select"></select>
-        </div>
-        <div>
-          <label for="topper-select" class="sr-only">Vyberte ochucovadlo do misky</label>
-          <select id="topper-select"></select>
-        </div>
-      </div>
-
-      <!-- Step 4: Kolik ochucovadla -->
-      <div class="card">
-        <div class="card-title">
-          <span class="card-title-icon" aria-hidden="true">4️⃣</span> Krok 4: Kolik ochucovadla
-        </div>
-        <div class="btn-grid-3" role="group" aria-label="Množství ochucovadla">
-          <button type="button" class="toggle-btn active" id="btn-topper-none" aria-pressed="true">
-            <span><span aria-hidden="true">🥣</span> Jen hlavní jídlo</span>
-            <span class="btn-subtext">0 g</span>
-          </button>
-          <button type="button" class="toggle-btn" id="btn-topper-half" aria-pressed="false">
-            <span><span aria-hidden="true">🥄</span> 50 %</span>
-            <span class="btn-subtext" id="label-topper-half">-- g</span>
-          </button>
-          <button type="button" class="toggle-btn" id="btn-topper-full" aria-pressed="false">
-            <span><span aria-hidden="true">🥩</span> Plná verze</span>
-            <span class="btn-subtext" id="label-topper-full">-- g</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Result Card -->
-      <div class="readout-card" aria-live="polite">
-        <div class="readout-header">
-          <div class="readout-title">
-            <span aria-hidden="true">⚖️</span> Co navážit do misky
-          </div>
-          <div class="readout-meal-tag" id="readout-meal-label">Snídaně</div>
-        </div>
-
-        <div class="readout-grid">
-          <div class="readout-item">
-            <div class="readout-item-name" id="readout-kibble-name">Hlavní jídlo</div>
+          <!-- Hlavní krmivo -->
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Hlavní krmivo</h2>
+              <span class="meta-tag" id="base-brand-badge">Yoggies</span>
+            </div>
+            <div class="brand-filter-wrap" id="base-brand-filter-wrap">
+              <label for="base-brand-select">Značka krmiva</label>
+              <select id="base-brand-select"></select>
+            </div>
             <div>
-              <span class="readout-item-value" id="readout-kibble-g">0</span>
-              <span class="readout-item-unit">g</span>
+              <label for="kibble-select" class="sr-only">Vyberte hlavní krmivo</label>
+              <select id="kibble-select"></select>
             </div>
-            <div class="readout-item-sub" id="readout-kibble-exact">--</div>
           </div>
 
-          <div class="readout-item">
-            <div class="readout-item-name" id="readout-topper-name">Ochucovadlo</div>
+          <!-- Ochucovadlo -->
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Ochucovadlo</h2>
+              <span class="meta-tag" id="topper-brand-badge">Yoggies</span>
+            </div>
+            <div class="brand-filter-wrap" id="topper-brand-filter-wrap">
+              <label for="topper-brand-select">Značka ochucovadla</label>
+              <select id="topper-brand-select"></select>
+            </div>
             <div>
-              <span class="readout-item-value" id="readout-topper-g">0</span>
-              <span class="readout-item-unit">g</span>
+              <label for="topper-select" class="sr-only">Vyberte ochucovadlo</label>
+              <select id="topper-select"></select>
             </div>
-            <div class="readout-item-sub" id="readout-topper-exact">--</div>
-          </div>
-        </div>
-
-        <!-- Dynamic Dietary Supplements Card (data-driven from SUPPLEMENTS_BY_ID) -->
-        <div class="supplements-card" id="supplements-meal-card">
-          <div class="supplements-header">
-            <div class="supplements-title">
-              <span aria-hidden="true">⏰</span>
-              <span id="supplements-card-title">Nezapomeň přidat ke snídani</span>
+            <div class="seg-grid-3" role="group" aria-label="Množství ochucovadla">
+              <button type="button" class="choice-btn active" id="btn-topper-none" aria-pressed="true">
+                <span>Bez něj</span>
+                <span class="choice-sub">0 g</span>
+              </button>
+              <button type="button" class="choice-btn" id="btn-topper-half" aria-pressed="false">
+                <span>Poloviční</span>
+                <span class="choice-sub" id="label-topper-half">-- g</span>
+              </button>
+              <button type="button" class="choice-btn" id="btn-topper-full" aria-pressed="false">
+                <span>Maximum</span>
+                <span class="choice-sub" id="label-topper-full">-- g</span>
+              </button>
             </div>
-            <span class="supplements-badge" id="supp-progress-badge">0 / 2 přidáno</span>
           </div>
 
-          <div class="supplements-list" id="supplements-rows-container">
-            <!-- Populated dynamically by js/app.js from WilliamCatalog -->
+        </div>
+
+        <!-- Right Column: Sticky Live Readout -->
+        <div class="column-stack sticky-panel">
+          <div class="summary-card" aria-live="polite">
+            <div class="summary-header">
+              <h2 class="summary-title">Navážit do misky</h2>
+              <span class="summary-meal-tag" id="readout-meal-label">Snídaně · 60 %</span>
+            </div>
+
+            <div class="weights-grid">
+              <div class="weight-box">
+                <div class="weight-box-label" id="readout-kibble-name">Hlavní krmivo</div>
+                <div class="weight-box-number-wrap">
+                  <span class="weight-box-value" id="readout-kibble-g">0</span>
+                  <span class="weight-box-unit">g</span>
+                </div>
+                <div class="weight-box-sub" id="readout-kibble-exact">--</div>
+              </div>
+
+              <div class="weight-box">
+                <div class="weight-box-label" id="readout-topper-name">Ochucovadlo</div>
+                <div class="weight-box-number-wrap">
+                  <span class="weight-box-value" id="readout-topper-g">0</span>
+                  <span class="weight-box-unit">g</span>
+                </div>
+                <div class="weight-box-sub" id="readout-topper-exact">--</div>
+              </div>
+            </div>
+
+            <!-- Dynamic Supplements Checklist -->
+            <div class="supplements-panel" id="supplements-meal-card">
+              <div class="supplements-header">
+                <span class="supplements-title" id="supplements-card-title">Doplňky ke snídani</span>
+                <span class="supplements-progress" id="supp-progress-badge">0 / 2</span>
+              </div>
+              <div class="supplements-list" id="supplements-rows-container"></div>
+              <div class="supplements-footnote" id="supplements-footnote"></div>
+            </div>
+
+            <div class="other-meal-note" id="supplements-other-meal-note"></div>
+
+            <!-- Mineral Safety Status -->
+            <div class="status-banner" id="reassurance-badge">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="reassurance-text">V normě pro růst · Ca:P -- : 1</span>
+            </div>
+
+            <!-- Cooked Food Nutritional Analysis -->
+            <div class="deficiency-card" id="cooked-deficiency-box"></div>
+
+            <!-- Age < 13 weeks Notice -->
+            <div class="notice-box" id="varna-warning" style="display: none;">
+              <span>Vařenou potravu doporučuje výrobce podávat od ukončeného 3. měsíce věku (13. týden).</span>
+            </div>
           </div>
-
-          <div class="supplements-footnote" id="supplements-footnote"></div>
         </div>
 
-        <!-- Dynamic Note for Supplements Scheduled in the Other Meal -->
-        <div class="dinner-supp-note" id="supplements-other-meal-note"></div>
-
-        <!-- Safety Reassurance Badge -->
-        <div class="reassurance-badge" id="reassurance-badge">
-          ✅ Bezpečná dávka pro kosti a páteř (Ca:P -- : 1 · FEDIAF)
-        </div>
-
-        <!-- Cooked Food Deficiency Alert Card (only when mainFood.isCooked === true) -->
-        <div class="deficiency-card" id="cooked-deficiency-box"></div>
-
-        <!-- Age < 13 weeks Warning for Cooked Food -->
-        <div class="warning-box" id="varna-warning" style="display: none;">
-          <span aria-hidden="true">ℹ️</span>
-          <span>Vařenou potravu doporučuje Yoggies podávat od ukončeného 3. měsíce věku (13. týden).</span>
-        </div>
       </div>
-
     </section>
 
-    <!-- TAB 2: RŮST & VÁŽENÍ -->
+    <!-- TAB 2: RŮST A VÁŽENÍ -->
     <section class="tab-content" id="weight-tab" role="tabpanel" aria-labelledby="tab-btn-weight" hidden>
 
-      <!-- Storage Sandbox Warning (Conditional) -->
-      <div class="warning-box" id="storage-warning" style="display: none;">
-        <span aria-hidden="true">ℹ️</span>
-        <span>Tento prohlížeč má omezené trvalé úložiště – nová vážení platí do zavření okna. Výchozí vážení (2,00 kg a 1,98 kg) jsou bezpečně uložena v aplikaci.</span>
+      <div class="notice-box" id="storage-warning" style="display: none; margin-bottom: 16px;">
+        <span>Prohlížeč má vypnuté trvalé úložiště – nově zadaná vážení platí pouze do zavření okna.</span>
       </div>
 
-      <!-- New Weighing Form -->
-      <div class="card">
-        <div class="card-title">
-          <span class="card-title-icon" aria-hidden="true">⚖️</span> Nové vážení Williama
-        </div>
-        <form class="form-stack" id="weighing-form" novalidate>
-          <div class="btn-grid-2">
-            <div>
-              <label for="input-weigh-date">Datum vážení</label>
-              <input type="date" id="input-weigh-date" required>
+      <div class="workspace-grid workspace-grid-chart">
+
+        <!-- Left Column: Chart, Alerts & History -->
+        <div class="column-stack">
+
+          <div class="notice-box" id="stagnation-alert" style="display: none;">
+            <strong>Stagnace hmotnosti mezi posledními váženími</strong>
+            <span>Mezi posledními dvěma záznamy hmotnost nevzrostla. Projekce je ukotvena na posledním vážení (neklesá). Ověřte přesnost váhy a hmatnost žeber (BCS).</span>
+          </div>
+
+          <div class="notice-box" id="waltham-alert" style="display: none;">
+            <strong>Rychlejší nárůst hmotnosti (WALTHAM)</strong>
+            <span>Hmotnost vzrostla o <span id="waltham-pct">0</span> % nad očekávaný růstový centil. Zkontrolujte kondici žeber (BCS) a případně upravte kalibraci na −10 %.</span>
+          </div>
+
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Růstová křivka FEDIAF 2025 (8–52 týdnů)</h2>
+              <div class="chart-legend" aria-hidden="true">
+                <span class="legend-item"><span class="legend-swatch-proj"></span>Projekce</span>
+                <span class="legend-item"><span class="legend-swatch-meas"></span>Vážení</span>
+              </div>
             </div>
-            <div>
-              <label for="input-weigh-kg">Hmotnost (kg)</label>
-              <input
-                type="number"
-                id="input-weigh-kg"
-                inputmode="decimal"
-                step="0.01"
-                min="0.4"
-                max="15.0"
-                placeholder="např. 2,50"
-                required
-              >
+            <div class="chart-container">
+              <svg class="growth-chart" viewBox="0 0 380 210" id="growth-svg" role="img"></svg>
+            </div>
+            <div class="chart-footer">
+              <span>Odhad dospělé váhy ve 12 měsících</span>
+              <strong id="chart-adult-kg">-- kg</strong>
             </div>
           </div>
-          <div>
-            <label for="input-weigh-note">Poznámka (volitelné)</label>
-            <input type="text" id="input-weigh-note" maxlength="140" placeholder="např. Ranní vážení před snídaní">
+
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Historie vážení</h2>
+              <button type="button" class="btn-secondary" id="btn-share-partner">Kopírovat odkaz k synchronizaci</button>
+            </div>
+            <div class="history-list" id="history-list"></div>
           </div>
-          <button type="submit" class="btn-primary" id="btn-save-weighing">
-            <span aria-hidden="true">💾</span> Uložit vážení
-          </button>
-        </form>
-      </div>
 
-      <!-- BCS Calibration -->
-      <div class="card">
-        <div class="card-title">
-          <span class="card-title-icon" aria-hidden="true">🦴</span> Kalibrace podle kondice (BCS 4–5/9)
         </div>
-        <div class="btn-grid-3" role="group" aria-label="Kalibrace tělesné kondice BCS">
-          <button type="button" class="toggle-btn" id="btn-bcs-slim" aria-pressed="false">
-            <span><span aria-hidden="true">🦴</span> Štíhlý</span>
-            <span class="btn-subtext">+10 % kalorií</span>
-          </button>
-          <button type="button" class="toggle-btn active" id="btn-bcs-ideal" aria-pressed="true">
-            <span><span aria-hidden="true">✅</span> Ideální</span>
-            <span class="btn-subtext">BCS 4–5/9</span>
-          </button>
-          <button type="button" class="toggle-btn" id="btn-bcs-heavy" aria-pressed="false">
-            <span><span aria-hidden="true">🍖</span> Kulatější</span>
-            <span class="btn-subtext">−10 % kalorií</span>
-          </button>
-        </div>
-        <p class="hint-text">
-          Žebra musí být snadno hmatná pod tenkou vrstvou kůže bez tlaku. Dávku při změně kondice vždy upravujte postupně po 10 % – klíčová prevence přetížení páteře a plotének u jezevčíků (IVDD).
-        </p>
-      </div>
 
-      <!-- Stagnation Alert (Conditional) -->
-      <div class="warning-box" id="stagnation-alert" style="display: none;">
-        <span aria-hidden="true">⚖️</span>
-        <div>
-          <strong style="display:block; margin-bottom: 2px;">Stagnace nebo mírný pokles hmotnosti</strong>
-          <span>Mezi posledními dvěma váženími hmotnost nepřibyla. Projekce je bezpečně ukotvena na posledním vážení (neklesá). Ověřte prosím přesnost váhy (ideálně kuchyňská váha s miskou) a hmatnou kondici žeber (BCS).</span>
-        </div>
-      </div>
+        <!-- Right Column: New Weighing Form & BCS -->
+        <div class="column-stack">
 
-      <!-- WALTHAM Rapid Gain Alert (Conditional) -->
-      <div class="warning-box" id="waltham-alert" style="display: none;">
-        <span aria-hidden="true">🚨</span>
-        <div>
-          <strong style="display:block; margin-bottom: 2px;">Upozornění na rychlý nárůst váhy (WALTHAM)</strong>
-          <span>Váha vzrostla o <span id="waltham-pct">0</span> % nad očekávaný růstový centil. Zkontrolujte pohmatem žebra (BCS) a případně kalibrujte dávku na „Kulatější (−10 %)“.</span>
-        </div>
-      </div>
-
-      <!-- Growth Chart -->
-      <div class="card">
-        <div class="card-title">
-          <span class="card-title-icon" aria-hidden="true">📊</span> Růstová křivka FEDIAF 2025 (8–52 týdnů)
-        </div>
-        <div class="chart-container">
-          <svg class="growth-chart" viewBox="0 0 360 200" id="growth-svg" role="img"></svg>
-        </div>
-        <div class="chart-caption">
-          Předpokládaná dospělá váha ve 12 měsících: <strong id="chart-adult-kg">-- kg</strong>
-        </div>
-      </div>
-
-      <!-- Weighing History -->
-      <div class="card">
-        <div class="card-header-row">
-          <div class="card-title">
-            <span class="card-title-icon" aria-hidden="true">📋</span> Historie vážení
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Nový záznam vážení</h2>
+            </div>
+            <form class="form-stack" id="weighing-form" novalidate>
+              <div class="seg-grid-2">
+                <div>
+                  <label for="input-weigh-date">Datum</label>
+                  <input type="date" id="input-weigh-date" required>
+                </div>
+                <div>
+                  <label for="input-weigh-kg">Hmotnost (kg)</label>
+                  <input
+                    type="number"
+                    id="input-weigh-kg"
+                    inputmode="decimal"
+                    step="0.01"
+                    min="0.4"
+                    max="15.0"
+                    placeholder="2,50"
+                    required
+                  >
+                </div>
+              </div>
+              <div>
+                <label for="input-weigh-note">Poznámka (volitelné)</label>
+                <input type="text" id="input-weigh-note" maxlength="140" placeholder="Ranní vážení nalačno">
+              </div>
+              <button type="submit" class="btn-primary" id="btn-save-weighing">Uložit vážení</button>
+            </form>
           </div>
-          <button type="button" class="btn-secondary btn-compact" id="btn-share-partner">
-            <span aria-hidden="true">🔗</span> Sdílet s partnerem
-          </button>
+
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Tělesná kondice (BCS)</h2>
+              <span class="meta-tag">Cíl 4–5 / 9</span>
+            </div>
+            <div class="seg-grid-3" role="group" aria-label="Kalibrace tělesné kondice BCS">
+              <button type="button" class="choice-btn" id="btn-bcs-slim" aria-pressed="false">
+                <span>Štíhlý</span>
+                <span class="choice-sub">+10 % kcal</span>
+              </button>
+              <button type="button" class="choice-btn active" id="btn-bcs-ideal" aria-pressed="true">
+                <span>Ideální</span>
+                <span class="choice-sub">Standard</span>
+              </button>
+              <button type="button" class="choice-btn" id="btn-bcs-heavy" aria-pressed="false">
+                <span>Kulatější</span>
+                <span class="choice-sub">−10 % kcal</span>
+              </button>
+            </div>
+            <p class="hint-text">
+              Žebra by měla být snadno hmatná bez tlaku. Dávku upravujte postupně po 10 % jako prevenci přetížení páteře a meziobratlových plotének (IVDD).
+            </p>
+          </div>
+
         </div>
-        <div class="history-list" id="history-list"></div>
+
       </div>
 
-      <!-- Science Background Collapsible -->
-      <details>
-        <summary>🧬 Vědecký základ výpočtů (FEDIAF 2025, WALTHAM &amp; prevence IVDD)</summary>
+      <!-- Methodology Collapsible -->
+      <details class="methodology">
+        <summary>
+          <span>Metodika výpočtů (FEDIAF 2025, WALTHAM a minerální bilance)</span>
+          <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </summary>
         <div class="details-content">
-          <h4>1. Alometrická růstová křivka FEDIAF (září 2025)</h4>
-          <p>Růst štěněte malého plemene (do 7 kg dospělé hmotnosti) modeluje logaritmická křivka FEDIAF <code>frac = (36,92 · ln(týdny) − 43,57) / 100</code>. V 9–11 měsících dosahuje trpasličí / králičí jezevčík 98–100 % dospělé váhy. Při opakovaných váženích se tempo růstu plynule adaptuje (rozmezí 0,85–1,15×) s pojistkou proti klesající projekci.</p>
-
-          <h4>2. Plynulý energetický útlum malých plemen (Bradley et al., 2021, WALTHAM)</h4>
-          <p>Do 14. týdne věku se denní potřeba energie počítá rovnicí FEDIAF 2025 <code>(254,1 − 135,0 · p) · BW<sup>0,75</sup></code> (strop 220 kcal/kg<sup>0,75</sup>). Ze 14. týdne kalkulačka spojitě (bez skoku) přechází na empirická data růstu malých plemen do 6,5 kg (Bradley et al., 2021, <em>Animals</em> / WALTHAM): 159,4 kcal/kg<sup>0,75</sup> v 18. týdnu, 139,8 ve 22. týdnu, 119,6 ve 26. týdnu a 110,1 kcal/kg<sup>0,75</sup> v 52. týdnu. Brání tím ukládání tuku a chrání dlouhou páteř chondrodystrofického jezevčíka před přetížením plotének (IVDD).</p>
-
-          <h4>3. Vápník, fosfor &amp; normy FEDIAF 2025 (Table III-3b)</h4>
-          <p>Do ~6 měsíců věku vstřebává štěně část vápníku ze střeva pasivní difúzí. Kalkulačka ve 14. týdnu přepíná oficiální limity FEDIAF 2025 na 1000 kcal ME: raný růst (&lt; 14. týden) vyžaduje <code>2,50–4,00 g Ca</code>, <code>P ≥ 2,25 g</code> a poměr Ca:P <code>1,00–1,60 : 1</code>; pozdní růst (≥ 14. týden, dospělá váha ≤ 15 kg) vyžaduje <code>2,00–4,50 g Ca</code>, <code>P ≥ 1,75 g</code> a poměr Ca:P <code>1,00–1,80 : 1</code>. Při kombinaci s ochucovadlem autopilot hlídá bezpečné ortopedické pásmo <code>1,10–1,60 : 1</code> a započítává i minerály a vitamín D3 z aktivních doplňků stravy v dané porci (např. Imunovital Junior: 40,588 mg Ca, 30,260 mg P a 2,4 IU vit. D3 v 1 g).</p>
-
-          <h4>4. Vařená potrava Yoggies oproti štěněcí normě</h4>
-          <p>Vařená potrava Yoggies obsahuje deklarované vitamíny a stopové prvky (160–198 IU vit. D3/kg v původní vlhké hmotě), po přepočtu na energetickou hustotu (1000 kcal ME) však poskytuje jen <code>70–106 IU vit. D3 / 1000 kcal</code> oproti štěněcímu minimu FEDIAF <code>138 IU / 1000 kcal</code>, nižší hustotu stopových prvků (Zn, Fe, Cu, I, Se), neobsahuje živá probiotika a 5 ze 7 receptur má poměr Ca:P mimo štěněcí optimum (např. Krůtí a králičí 2,33 : 1 nebo Losos 1,00 : 1 s 18,7 % tuku). Proto je u štěněte nejvhodnější střídat ji s kompletními granulemi Yoggies MINI.</p>
+          <div class="details-item">
+            <h4>1. Alometrická růstová křivka FEDIAF (září 2025)</h4>
+            <p>Růst štěněte malého plemene (do 7 kg dospělé hmotnosti) popisuje logaritmická funkce <code>frac = (36,92 · ln(týdny) − 43,57) / 100</code>. Při opakovaných váženích se tempo růstu plynule adaptuje v pásmu 0,85–1,15× s pojistkou proti poklesu křivky.</p>
+          </div>
+          <div class="details-item">
+            <h4>2. Plynulý energetický útlum (Bradley et al., 2021)</h4>
+            <p>Do 14. týdne vychází potřeba z rovnice FEDIAF <code>(254,1 − 135,0 · p) · BW<sup>0,75</sup></code>. Od 14. týdne plynule přechází na empirická data malých plemen (WALTHAM): 159,4 kcal/kg<sup>0,75</sup> v 18. týdnu, 139,8 ve 22. týdnu, 119,6 ve 26. týdnu a 110,1 v 52. týdnu.</p>
+          </div>
+          <div class="details-item">
+            <h4>3. Vápník, fosfor a limity FEDIAF 2025 (Table III-3b)</h4>
+            <p>Na 1000 kcal ME vyžaduje raný růst (&lt; 14. týden) <code>2,50–4,00 g Ca</code>, <code>P ≥ 2,25 g</code> a Ca:P <code>1,00–1,60 : 1</code>; pozdní růst (≥ 14. týden) <code>2,00–4,50 g Ca</code>, <code>P ≥ 1,75 g</code> a Ca:P <code>1,00–1,80 : 1</code>. Pro ochucovadla hlídá výpočet pásmo <code>1,10–1,60 : 1</code> včetně živin z aktivních doplňků.</p>
+          </div>
+          <div class="details-item">
+            <h4>4. Vařená potrava Yoggies u rostoucího štěněte</h4>
+            <p>Vařená řada Yoggies obsahuje 160–198 IU vit. D3/kg ve vlhké hmotě, což po přepočtu na energii odpovídá <code>70–106 IU / 1000 kcal</code> oproti minimu FEDIAF <code>138 IU / 1000 kcal</code>, má nižší hustotu stopových prvků, neobsahuje živá probiotika a u 5 ze 7 receptur vybočuje poměr Ca:P ze štěněcího optima.</p>
+          </div>
         </div>
       </details>
 
     </section>
   </main>
 
-  <!-- Accessible Toast Notification -->
   <div class="toast" id="toast-msg" role="status" aria-live="polite" aria-atomic="true"></div>
 
 </div>

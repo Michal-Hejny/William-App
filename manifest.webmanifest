@@ -1,13 +1,13 @@
 {
-  "name": "Královská kalkulačka krmení – William I.",
-  "short_name": "William Krmení",
-  "description": "Přesná štěněcí kalkulačka krmení, minerálů (FEDIAF 2025) a růstu pro jezevčíka Williama.",
+  "name": "William – Kalkulačka krmení",
+  "short_name": "William",
+  "description": "Kalkulačka krmné dávky, minerálů (FEDIAF 2025) a růstu.",
   "lang": "cs",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#022c22",
-  "theme_color": "#022c22",
+  "background_color": "#f6f7f6",
+  "theme_color": "#f6f7f6",
   "icons": [
     {
       "src": "./icon.svg",

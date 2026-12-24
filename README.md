@@ -1,11 +1,11 @@
-# 👑 Královská kalkulačka krmení – William I. Magic Heart von Diamond
+# William – Kalkulačka krmení
 
 Webová aplikace (PWA) pro přesné denní dávkování krmiva, ochucovadel, doplňků stravy a sledování růstu štěněte jezevčíka krátkosrstého trpasličího / králičího (**nar. 31. 8. 2026**).
 
 ## Struktura projektu
 
-- `index.html` – Sémantická a přístupná HTML5 struktura (2 záložky: **🥣 Miska** a **📈 Růst & Vážení**).
-- `styles.css` – Královský smaragdově-zlatý motiv optimalizovaný pro mobilní zařízení (PWA, 16px vstupy, klávesnicový `:focus-visible`).
+- `index.html` – Sémantická a přístupná HTML5 struktura (2 sekce: **Krmná dávka** a **Růst a vážení**).
+- `styles.css` – Minimalistický responzivní design systém optimalizovaný pro mobily, tablety i desktopy.
 - `data/catalog.js` – **Jediný zdroj pravdy** pro značky krmiv, hlavní jídla, ochucovadla a doplňky stravy včetně vstupního filtru kvality (`QUALITY_GATE_CRITERIA`).
 - `js/nutrition-engine.js` – Čisté vědecké výpočetní jádro (alometrická křivka **FEDIAF září 2025**, plynulý energetický útlum **Bradley et al. 2021 / WALTHAM**, kontrola Ca, P, Ca:P a vitamínu D3).
 - `js/app.js` – Datově řízený UI řadič, SVG růstový graf, historie vážení a zpětně kompatibilní `localStorage` + sdílení přes URL (`?w=`).
