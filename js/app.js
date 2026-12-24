@@ -1,0 +1,1129 @@
+/**
+ * KRÁLOVSKÁ KALKULAČKA KRMENÍ – UI ŘADIČ, ÚLOŽIŠTĚ A GRAFY
+ * =========================================================
+ * Plně datově řízené UI napojené na `WilliamCatalog` a `WilliamEngine`:
+ *   - Automatická podpora více kvalitních značek krmiv (jakmile jich je v katalogu > 1, aktivuje filtr)
+ *   - Dynamické vykreslování libovolného počtu doplňků stravy dle porce (snídaně / večeře / obě)
+ *   - 100% zpětná kompatibilita se stávajícími daty v `localStorage` (`wk_*` klíče) i `?w=` odkazy
+ */
+(function () {
+  'use strict';
+
+  const Catalog = window.WilliamCatalog;
+  const Engine = window.WilliamEngine;
+
+  const DEFAULT_WEIGHINGS = [
+    { id: 'init-1', date: '2026-11-05', weight: 2.00, note: 'Vážení u veterináře (začátek listopadu)' },
+    { id: 'init-2', date: '2026-11-21', weight: 1.98, note: 'Domácí převážení' }
+  ];
+
+  const MIN_WEIGHT_KG = 0.40;
+  const MAX_WEIGHT_KG = 15.00;
+
+  let storagePersistent = false;
+  let toastTimer = null;
+
+  let appState = {
+    baseBrandFilter: 'all',
+    topperBrandFilter: 'all',
+    selectedBase: 'kibble_kureci',
+    selectedTopper: 'none',
+    topperMode: 'none', // 'none' | 'half' | 'full'
+    mealType: 'bf',     // 'bf' (60 %) | 'dn' (40 %)
+    bcsOffset: 0.0,     // -0.10 | 0.0 | +0.10
+    boost15: false,     // false | true (+15 %)
+    enabledSupplements: {}, // volitelná mapa { [supplementId]: boolean } pro budoucí přepínání doplňků
+    weighings: DEFAULT_WEIGHINGS.map(w => ({ ...w })),
+    suppChecks: {
+      date: Engine.getTodayLocalDate(),
+      byId: {}
+    }
+  };
+
+  /* ==========================================================================
+   * 1. SPRÁVA STAVU A ZPĚTNĚ KOMPATIBILNÍ LOCALSTORAGE
+   * ========================================================================== */
+  function isStoragePersistent() {
+    try {
+      const testKey = '__wk_persist_test__';
+      localStorage.setItem(testKey, 'ok');
+      const val = localStorage.getItem(testKey);
+      localStorage.removeItem(testKey);
+      return val === 'ok';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function createFreshSuppChecks(dateStr) {
+    const byId = {};
+    Object.values(Catalog.SUPPLEMENTS_BY_ID).forEach(supp => {
+      byId[supp.id] = false;
+    });
+    return { date: dateStr, byId };
+  }
+
+  function ensureTodaySuppChecks() {
+    const today = Engine.getTodayLocalDate();
+    if (!appState.suppChecks || appState.suppChecks.date !== today || typeof appState.suppChecks.byId !== 'object') {
+      appState.suppChecks = createFreshSuppChecks(today);
+      return;
+    }
+    Object.values(Catalog.SUPPLEMENTS_BY_ID).forEach(supp => {
+      if (!Object.prototype.hasOwnProperty.call(appState.suppChecks.byId, supp.id)) {
+        appState.suppChecks.byId[supp.id] = false;
+      }
+    });
+  }
+
+  function migrateStoredSuppChecks(rawObj) {
+    const today = Engine.getTodayLocalDate();
+    const fresh = createFreshSuppChecks(today);
+    if (!rawObj || rawObj.date !== today) return fresh;
+
+    const sourceById = (rawObj.byId && typeof rawObj.byId === 'object') ? rawObj.byId : {};
+    Object.values(Catalog.SUPPLEMENTS_BY_ID).forEach(supp => {
+      if (Object.prototype.hasOwnProperty.call(sourceById, supp.id)) {
+        fresh.byId[supp.id] = Boolean(sourceById[supp.id]);
+      } else if (supp.legacyCheckKey && Object.prototype.hasOwnProperty.call(rawObj, supp.legacyCheckKey)) {
+        fresh.byId[supp.id] = Boolean(rawObj[supp.legacyCheckKey]);
+      }
+    });
+    return fresh;
+  }
+
+  function serializeSuppChecksForStorage() {
+    ensureTodaySuppChecks();
+    const payload = {
+      date: appState.suppChecks.date,
+      byId: { ...appState.suppChecks.byId }
+    };
+    // Zachování zpětné kompatibility pro legacy klíče ('movement', 'imuno')
+    Object.values(Catalog.SUPPLEMENTS_BY_ID).forEach(supp => {
+      if (supp.legacyCheckKey) {
+        payload[supp.legacyCheckKey] = Boolean(appState.suppChecks.byId[supp.id]);
+      }
+    });
+    return payload;
+  }
+
+  function sanitizeWeighingList(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter(w => w && typeof w.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w.date) &&
+        Engine.diffCalendarDays(Engine.BIRTH_DATE_STR, w.date) >= 0 &&
+        typeof w.weight === 'number' && !Number.isNaN(w.weight) &&
+        w.weight >= MIN_WEIGHT_KG && w.weight <= MAX_WEIGHT_KG)
+      .map((w, i) => ({
+        id: typeof w.id === 'string' && w.id ? w.id : `w-imp-${i}-${w.date}`,
+        date: w.date,
+        weight: parseFloat(w.weight.toFixed(2)),
+        note: typeof w.note === 'string' ? w.note.slice(0, 140) : ''
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function loadStateFromLocalStorage() {
+    storagePersistent = isStoragePersistent();
+    ensureTodaySuppChecks();
+    if (!storagePersistent) return;
+
+    try {
+      const storedBaseBrand = localStorage.getItem('wk_baseBrandFilter');
+      if (storedBaseBrand && (storedBaseBrand === 'all' || Catalog.FOOD_BRANDS[storedBaseBrand])) {
+        appState.baseBrandFilter = storedBaseBrand;
+      }
+
+      const storedTopperBrand = localStorage.getItem('wk_topperBrandFilter');
+      if (storedTopperBrand && (storedTopperBrand === 'all' || Catalog.FOOD_BRANDS[storedTopperBrand])) {
+        appState.topperBrandFilter = storedTopperBrand;
+      }
+
+      const storedBase = localStorage.getItem('wk_kibble');
+      if (storedBase) appState.selectedBase = Catalog.resolveBaseFoodId(storedBase);
+
+      const storedTopper = localStorage.getItem('wk_topper');
+      if (storedTopper) appState.selectedTopper = Catalog.resolveTopperId(storedTopper);
+
+      const storedMode = localStorage.getItem('wk_topperMode');
+      if (storedMode === 'none' || storedMode === 'half' || storedMode === 'full') {
+        appState.topperMode = storedMode;
+      }
+      if (appState.selectedTopper === 'none') {
+        appState.topperMode = 'none';
+      }
+
+      const storedMeal = localStorage.getItem('wk_mealType');
+      if (storedMeal === 'bf' || storedMeal === 'dn') {
+        appState.mealType = storedMeal;
+      }
+
+      const storedBcs = localStorage.getItem('wk_bcsOffset');
+      if (storedBcs !== null && !Number.isNaN(parseFloat(storedBcs))) {
+        const parsedBcs = parseFloat(storedBcs);
+        if ([-0.10, 0, 0.10].includes(parsedBcs)) appState.bcsOffset = parsedBcs;
+      }
+
+      const storedBoost = localStorage.getItem('wk_boost15');
+      if (storedBoost !== null) appState.boost15 = (storedBoost === 'true');
+
+      const storedEnabledSupps = localStorage.getItem('wk_enabledSupplements');
+      if (storedEnabledSupps) {
+        const parsedEnabled = JSON.parse(storedEnabledSupps);
+        if (parsedEnabled && typeof parsedEnabled === 'object') {
+          appState.enabledSupplements = parsedEnabled;
+        }
+      }
+
+      const storedWeighings = localStorage.getItem('wk_weighings');
+      if (storedWeighings) {
+        const sanitized = sanitizeWeighingList(JSON.parse(storedWeighings));
+        if (sanitized.length > 0) {
+          appState.weighings = sanitized;
+        }
+      }
+
+      const storedSupp = localStorage.getItem('wk_suppChecks');
+      if (storedSupp) {
+        appState.suppChecks = migrateStoredSuppChecks(JSON.parse(storedSupp));
+      }
+    } catch (_) {
+      storagePersistent = false;
+    }
+    ensureTodaySuppChecks();
+  }
+
+  function saveStateToLocalStorage() {
+    if (!storagePersistent) return false;
+    try {
+      localStorage.setItem('wk_baseBrandFilter', appState.baseBrandFilter);
+      localStorage.setItem('wk_topperBrandFilter', appState.topperBrandFilter);
+      localStorage.setItem('wk_kibble', appState.selectedBase);
+      localStorage.setItem('wk_topper', appState.selectedTopper);
+      localStorage.setItem('wk_topperMode', appState.topperMode);
+      localStorage.setItem('wk_mealType', appState.mealType);
+      localStorage.setItem('wk_bcsOffset', String(appState.bcsOffset));
+      localStorage.setItem('wk_boost15', String(appState.boost15));
+      localStorage.setItem('wk_enabledSupplements', JSON.stringify(appState.enabledSupplements));
+      localStorage.setItem('wk_weighings', JSON.stringify(appState.weighings));
+      localStorage.setItem('wk_suppChecks', JSON.stringify(serializeSuppChecksForStorage()));
+      return true;
+    } catch (_) {
+      storagePersistent = false;
+      return false;
+    }
+  }
+
+  /* ==========================================================================
+   * 2. VYKRESLOVÁNÍ ZNAČEK, KRMIV A OCHUCOVADEL
+   * ========================================================================== */
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderBrandControls() {
+    const activeBrands = Catalog.getActiveFoodBrands();
+    const isMultiBrand = activeBrands.length > 1;
+
+    const baseBadge = document.getElementById('base-brand-badge');
+    const topperBadge = document.getElementById('topper-brand-badge');
+    const baseFilterWrap = document.getElementById('base-brand-filter-wrap');
+    const topperFilterWrap = document.getElementById('topper-brand-filter-wrap');
+
+    if (!isMultiBrand && activeBrands.length === 1) {
+      const singleBrand = activeBrands[0];
+      baseBadge.textContent = `🏅 ${singleBrand.name} · ověřená kvalita`;
+      topperBadge.textContent = `🏅 ${singleBrand.name} · 100% bez chemie`;
+      baseBadge.style.display = 'inline-flex';
+      topperBadge.style.display = 'inline-flex';
+      baseFilterWrap.classList.remove('visible');
+      topperFilterWrap.classList.remove('visible');
+      return;
+    }
+
+    baseBadge.style.display = 'none';
+    topperBadge.style.display = 'none';
+    baseFilterWrap.classList.add('visible');
+    topperFilterWrap.classList.add('visible');
+
+    ['base-brand-select', 'topper-brand-select'].forEach((selectId, idx) => {
+      const sel = document.getElementById(selectId);
+      sel.innerHTML = '';
+      const allOpt = document.createElement('option');
+      allOpt.value = 'all';
+      allOpt.textContent = 'Všechny ověřené kvalitní značky';
+      sel.appendChild(allOpt);
+
+      activeBrands.forEach(b => {
+        const opt = document.createElement('option');
+        opt.value = b.id;
+        opt.textContent = `${b.name} (${b.country})`;
+        sel.appendChild(opt);
+      });
+      sel.value = idx === 0 ? appState.baseBrandFilter : appState.topperBrandFilter;
+    });
+  }
+
+  function populateBaseFoodSelect() {
+    const kibbleSelect = document.getElementById('kibble-select');
+    kibbleSelect.innerHTML = '';
+    const groups = Catalog.getBaseFoodGroups(appState.baseBrandFilter);
+
+    let foundSelected = false;
+    let firstOptionId = null;
+
+    groups.forEach(grp => {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = grp.groupLabel;
+      grp.items.forEach(item => {
+        if (!firstOptionId) firstOptionId = item.id;
+        if (item.id === appState.selectedBase) foundSelected = true;
+        const opt = document.createElement('option');
+        opt.value = item.id;
+        opt.textContent = item.name;
+        optgroup.appendChild(opt);
+      });
+      kibbleSelect.appendChild(optgroup);
+    });
+
+    if (!foundSelected && firstOptionId) {
+      appState.selectedBase = firstOptionId;
+    }
+    kibbleSelect.value = appState.selectedBase;
+  }
+
+  function populateTopperSelect() {
+    const topperSelect = document.getElementById('topper-select');
+    topperSelect.innerHTML = '';
+    const groups = Catalog.getTopperGroups(appState.topperBrandFilter);
+
+    let foundSelected = false;
+
+    groups.forEach(grp => {
+      if (grp.groupKey === 'none') {
+        grp.items.forEach(item => {
+          if (item.id === appState.selectedTopper) foundSelected = true;
+          const opt = document.createElement('option');
+          opt.value = item.id;
+          opt.textContent = item.name;
+          topperSelect.appendChild(opt);
+        });
+      } else {
+        const optgroup = document.createElement('optgroup');
+        optgroup.label = grp.groupLabel;
+        grp.items.forEach(item => {
+          if (item.id === appState.selectedTopper) foundSelected = true;
+          const opt = document.createElement('option');
+          opt.value = item.id;
+          opt.textContent = item.name;
+          optgroup.appendChild(opt);
+        });
+        topperSelect.appendChild(optgroup);
+      }
+    });
+
+    if (!foundSelected) {
+      appState.selectedTopper = 'none';
+      appState.topperMode = 'none';
+    }
+    topperSelect.value = appState.selectedTopper;
+  }
+
+  /* ==========================================================================
+   * 3. DYNAMICKÉ VYKRESLOVÁNÍ DOPLŇKŮ STRAVY A VAŘENÉ STRAVY
+   * ========================================================================== */
+  function renderSupplementsUI(mealSupplements, isBreakfast) {
+    ensureTodaySuppChecks();
+    const cardEl = document.getElementById('supplements-meal-card');
+    const titleEl = document.getElementById('supplements-card-title');
+    const badgeEl = document.getElementById('supp-progress-badge');
+    const rowsContainer = document.getElementById('supplements-rows-container');
+    const footnoteEl = document.getElementById('supplements-footnote');
+    const otherNoteEl = document.getElementById('supplements-other-meal-note');
+
+    const thisMealItems = mealSupplements.itemsForThisMeal;
+    const otherMealItems = mealSupplements.itemsForOtherMeal;
+
+    // Poznámka o doplňcích patřících k druhé denní porci
+    if (otherMealItems.length > 0 && thisMealItems.length === 0) {
+      const brandNames = [...new Set(otherMealItems.map(s => Catalog.SUPPLEMENT_BRANDS[s.brandId]?.name).filter(Boolean))];
+      const suppNames = otherMealItems.map(s => s.name).join(' + ');
+      const targetMealWord = isBreakfast ? 'k večeři' : 'ke snídani';
+      otherNoteEl.textContent = `ℹ️ Denní dávka doplňků ${brandNames.join(', ')} (${suppNames}) je v režimu nastavena 1× denně ${targetMealWord}.`;
+      otherNoteEl.style.display = 'block';
+    } else {
+      otherNoteEl.style.display = 'none';
+    }
+
+    if (thisMealItems.length === 0) {
+      cardEl.style.display = 'none';
+      rowsContainer.innerHTML = '';
+      return;
+    }
+
+    cardEl.style.display = 'flex';
+    const brandNames = [...new Set(thisMealItems.map(it => Catalog.SUPPLEMENT_BRANDS[it.supplement.brandId]?.name).filter(Boolean))];
+    const mealWord = isBreakfast ? 'ke snídani' : 'k večeři';
+    titleEl.textContent = `Nezapomeň přidat ${mealWord}${brandNames.length ? ` (${brandNames.join(', ')})` : ''}`;
+
+    rowsContainer.innerHTML = '';
+    let doneCount = 0;
+    const footnotes = new Set();
+
+    thisMealItems.forEach(item => {
+      const supp = item.supplement;
+      const isChecked = Boolean(appState.suppChecks.byId[supp.id]);
+      if (isChecked) doneCount++;
+
+      if (supp.dosing.ruleSummary) footnotes.add(supp.dosing.ruleSummary);
+      if (supp.storageNote) footnotes.add(supp.storageNote);
+
+      const row = document.createElement('div');
+      row.className = `supplement-row${isChecked ? ' checked' : ''}`;
+
+      const info = document.createElement('div');
+      info.className = 'supplement-info';
+
+      const nameLine = document.createElement('div');
+      nameLine.className = 'supplement-name';
+      const iconSpan = document.createElement('span');
+      iconSpan.setAttribute('aria-hidden', 'true');
+      iconSpan.textContent = supp.icon;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'supplement-name-text';
+      nameSpan.textContent = supp.roleLabel ? `${supp.name} (${supp.roleLabel})` : supp.name;
+      nameLine.appendChild(iconSpan);
+      nameLine.appendChild(nameSpan);
+
+      const doseLine = document.createElement('div');
+      doseLine.className = 'supplement-dose-line';
+      const doseSpan = document.createElement('span');
+      doseSpan.textContent = item.doseText;
+      doseLine.appendChild(doseSpan);
+
+      if (item.measureText) {
+        const scoopSpan = document.createElement('span');
+        scoopSpan.className = 'supplement-scoop';
+        scoopSpan.textContent = item.measureText;
+        doseLine.appendChild(scoopSpan);
+      }
+
+      const subLine = document.createElement('div');
+      subLine.className = 'supplement-sub';
+      const subParts = [supp.summaryText, supp.administrationNote].filter(Boolean);
+      subLine.textContent = subParts.join(' · ');
+
+      info.appendChild(nameLine);
+      info.appendChild(doseLine);
+      info.appendChild(subLine);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `supp-check-btn${isChecked ? ' checked' : ''}`;
+      btn.setAttribute('aria-pressed', String(isChecked));
+      btn.setAttribute('aria-label', `${isChecked ? 'Odebrat označení' : 'Označit jako přidáno'}: ${supp.name} (${item.doseText})`);
+      btn.addEventListener('click', () => toggleSupplementCheck(supp.id));
+
+      const btnIcon = document.createElement('span');
+      btnIcon.setAttribute('aria-hidden', 'true');
+      btnIcon.textContent = isChecked ? '✓' : '☐';
+      const btnText = document.createElement('span');
+      btnText.textContent = isChecked ? 'Přidáno' : 'Přidat';
+
+      btn.appendChild(btnIcon);
+      btn.appendChild(btnText);
+
+      row.appendChild(info);
+      row.appendChild(btn);
+      rowsContainer.appendChild(row);
+    });
+
+    const totalCount = thisMealItems.length;
+    const allDone = doneCount === totalCount;
+    badgeEl.textContent = allDone ? '✅ Vše přidáno' : `${doneCount} / ${totalCount} přidáno`;
+    badgeEl.className = `supplements-badge${allDone ? ' all-done' : ''}`;
+    footnoteEl.textContent = Array.from(footnotes).join(' · ');
+  }
+
+  function renderCookedDeficiencyCard(mainFood, evalInfo) {
+    const box = document.getElementById('cooked-deficiency-box');
+    if (!mainFood || !mainFood.isCooked) {
+      box.style.display = 'none';
+      box.innerHTML = '';
+      return;
+    }
+
+    const { norms, caPer1000, pPer1000, ratioFormatted, vitD3Per1000, vitD3DeficitPct, suppVitD3Iu, mineralIssues, isCritical } = evalInfo;
+
+    let html = `
+      <div class="deficiency-title">
+        <span aria-hidden="true">${isCritical ? '🚨' : '⚠️'}</span>
+        <span>Analýza vařené porce pro rostoucí štěně (FEDIAF 2025)</span>
+      </div>
+    `;
+
+    if (mainFood.highFat) {
+      html += `
+        <div class="deficiency-section deficiency-section-highlight">
+          <strong>🐟 Specifické varování – ${escapeHtml(mainFood.name)}:</strong>
+          <ul class="deficiency-list">
+            <li>Kriticky nízký vápník i fosfor (pouze <strong>0,18 % Ca a 0,18 % P</strong>, poměr <strong>Ca:P 1,00 : 1</strong>).</li>
+            <li>Velmi vysoký obsah tuku (<strong>${String(mainFood.fatPct).replace('.', ',')} %</strong>) – nevhodné pro každodenní krmení štěněte jezevčíka (zátěž slinivky a riziko ukládání tuku).</li>
+          </ul>
+        </div>
+      `;
+    }
+
+    html += `
+      <div class="deficiency-section">
+        <strong>🦴 Vápník &amp; Fosfor této porce (Ca: ${caPer1000.toFixed(2).replace('.', ',')} g · P: ${pPer1000.toFixed(2).replace('.', ',')} g / 1000 kcal · Ca:P ${ratioFormatted.replace('.', ',')} : 1):</strong>
+    `;
+    if (mineralIssues.length === 0) {
+      html += `<span>✅ Vápník, fosfor i poměr Ca:P této receptury splňují normu ${escapeHtml(norms.shortStageLabel)}.</span>`;
+    } else {
+      html += `<ul class="deficiency-list">${mineralIssues.map(m => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`;
+    }
+    html += `</div>`;
+
+    const suppD3Note = suppVitD3Iu > 0
+      ? ` (včetně ranního doplňku +${suppVitD3Iu.toFixed(1).replace('.', ',')} IU)`
+      : '';
+
+    html += `
+      <div class="deficiency-section">
+        <strong>💊 Vitamín D3, stopové prvky &amp; probiotika v přepočtu na 1000 kcal:</strong>
+        <ul class="deficiency-list">
+          <li>Vařená potrava Yoggies obsahuje deklarované vitamíny a stopové prvky (${mainFood.vitD3IuPerKg || 175} IU vit. D3/kg), po přepočtu na energetickou hustotu však tato porce dodá jen <strong>${Math.round(vitD3Per1000)} IU vit. D3 / 1000 kcal</strong>${suppD3Note} oproti štěněcímu minimu FEDIAF <strong>138 IU / 1000 kcal</strong>${vitD3DeficitPct > 0 ? ` (chybí ${vitD3DeficitPct} %)` : ''}.</li>
+          <li>Stopové prvky ve vařené řadě (<strong>zinek, železo, měď, jód, selen</strong>) pokrývají po přepočtu na 1000 kcal zhruba 30–45 % přísné normy pro růst štěněte a chybí <strong>živá probiotika</strong> z granulí Yoggies MINI.</li>
+        </ul>
+      </div>
+      <div class="deficiency-rec">
+        💡 Doporučení: Vařenou stravu používejte pro zpestření a střídejte ji s kompletními granulemi Yoggies MINI (např. 1 porce vařená – ideálně Kuřecí nebo Vepřové s rýží –, 1 porce granule).
+      </div>
+    `;
+
+    box.className = `deficiency-card${isCritical ? ' critical' : ''}`;
+    box.innerHTML = html;
+    box.style.display = 'flex';
+  }
+
+  /* ==========================================================================
+   * 4. HLAVNÍ PŘEPOČET A AKTUALIZACE UI
+   * ========================================================================== */
+  function setToggleButtonState(btn, isActive) {
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+  }
+
+  function updateUI() {
+    const todayStr = Engine.getTodayLocalDate();
+    const ageWeeks = Engine.getAgeInWeeks(todayStr);
+    const projectedKg = Engine.getProjectedWeight(todayStr, appState.weighings);
+    const dailyKcal = Engine.calculateDailyKcalTarget(
+      todayStr,
+      appState.weighings,
+      appState.bcsOffset,
+      appState.boost15
+    );
+    const isBreakfast = appState.mealType === 'bf';
+    const mealShare = isBreakfast ? 0.60 : 0.40;
+    const mealTargetKcal = dailyKcal * mealShare;
+
+    // 1. Hlavička (Status Bar)
+    document.getElementById('status-age').textContent = Engine.formatAgeCzech(todayStr);
+    document.getElementById('status-weight').textContent = `${projectedKg.toFixed(2).replace('.', ',')} kg`;
+    document.getElementById('status-kcal').textContent = `${Math.round(dailyKcal)} kcal/den`;
+
+    // 2. Přepínače porce a +15 %
+    setToggleButtonState(document.getElementById('btn-meal-bf'), isBreakfast);
+    setToggleButtonState(document.getElementById('btn-meal-dn'), !isBreakfast);
+
+    const boostBtn = document.getElementById('btn-boost-15');
+    boostBtn.classList.toggle('active', appState.boost15);
+    boostBtn.setAttribute('aria-pressed', String(appState.boost15));
+    document.getElementById('boost-pill-label').textContent = appState.boost15 ? 'ZAPNUTO (+15 %)' : 'VYPNUTO';
+
+    // 3. Doplňky stravy pro vybranou porci (vstupují do minerální a kalorické bilance porce!)
+    const activeSupps = Catalog.getActiveSupplements(appState.enabledSupplements);
+    const mealSupplements = Engine.computeMealSupplements(
+      activeSupps,
+      projectedKg,
+      ageWeeks,
+      appState.mealType,
+      mealShare
+    );
+
+    // 4. Výpočet bezpečné gramáže ochucovadla a hlavního jídla
+    const mainObj = Catalog.BASE_FOODS_BY_ID[Catalog.resolveBaseFoodId(appState.selectedBase)];
+    const topperObj = Catalog.TOPPERS_BY_ID[Catalog.resolveTopperId(appState.selectedTopper)];
+
+    const safety = Engine.computeMaxSafeTopperGrams(
+      mainObj,
+      topperObj,
+      mealTargetKcal,
+      projectedKg,
+      ageWeeks,
+      mealShare,
+      mealSupplements.totals
+    );
+
+    const maxSafeG = safety.maxSafeGrams;
+    const halfSafeG = Math.round(maxSafeG * 0.5);
+    const isNoneTopper = topperObj.category === 'none';
+
+    if (!isNoneTopper && maxSafeG === 0 && appState.topperMode !== 'none') {
+      appState.topperMode = 'none';
+    }
+
+    const btnTopperNone = document.getElementById('btn-topper-none');
+    const btnTopperHalf = document.getElementById('btn-topper-half');
+    const btnTopperFull = document.getElementById('btn-topper-full');
+
+    setToggleButtonState(btnTopperNone, appState.topperMode === 'none');
+    setToggleButtonState(btnTopperHalf, appState.topperMode === 'half');
+    setToggleButtonState(btnTopperFull, appState.topperMode === 'full');
+
+    btnTopperHalf.disabled = isNoneTopper || maxSafeG === 0;
+    btnTopperFull.disabled = isNoneTopper || maxSafeG === 0;
+
+    document.getElementById('label-topper-half').textContent = isNoneTopper ? '-- g' : `${halfSafeG} g`;
+    document.getElementById('label-topper-full').textContent = isNoneTopper ? '-- g' : `${maxSafeG} g`;
+
+    let actualTopperG = 0;
+    if (appState.topperMode === 'half') actualTopperG = halfSafeG;
+    if (appState.topperMode === 'full') actualTopperG = maxSafeG;
+
+    const foodTargetKcal = Math.max(0, mealTargetKcal - mealSupplements.totals.kcal);
+    const topperKcal = (actualTopperG / 100.0) * topperObj.kcal;
+    const remKcal = Math.max(0, foodTargetKcal - topperKcal);
+    const rawMainG = (remKcal / mainObj.kcal) * 100.0;
+    const roundedMainG = Math.round(rawMainG);
+
+    // 5. Nutriční vyhodnocení naservírované misky
+    const evalInfo = Engine.evaluateServedBowl(
+      mainObj,
+      rawMainG,
+      topperObj,
+      actualTopperG,
+      mealSupplements.totals,
+      ageWeeks
+    );
+
+    // 6. Výsledková karta (Co navážit do misky)
+    const baseMealLabel = isBreakfast ? 'Snídaně (60 %)' : 'Večeře (40 %)';
+    document.getElementById('readout-meal-label').textContent = appState.boost15
+      ? `${baseMealLabel} · +15 %`
+      : baseMealLabel;
+
+    document.getElementById('readout-kibble-name').textContent = mainObj.name;
+    document.getElementById('readout-kibble-g').textContent = String(roundedMainG);
+    document.getElementById('readout-kibble-exact').textContent = `přesně ${rawMainG.toFixed(1).replace('.', ',')} g (${Math.round(remKcal)} kcal)`;
+
+    document.getElementById('readout-topper-name').textContent = topperObj.name;
+    document.getElementById('readout-topper-g').textContent = String(actualTopperG);
+    if (isNoneTopper || actualTopperG === 0) {
+      document.getElementById('readout-topper-exact').textContent = 'bez ochucovadla';
+    } else if (topperObj.category === 'omacka') {
+      document.getElementById('readout-topper-exact').textContent = `přesně ${actualTopperG} g (≈ ${actualTopperG} ml · ${Math.round(topperKcal)} kcal)`;
+    } else {
+      document.getElementById('readout-topper-exact').textContent = `přesně ${actualTopperG} g (${Math.round(topperKcal)} kcal)`;
+    }
+
+    // 7. Vykreslení doplňků stravy
+    renderSupplementsUI(mealSupplements, isBreakfast);
+
+    // 8. Odznak bezpečnosti a případná karta analýzy vařené stravy
+    const badgeEl = document.getElementById('reassurance-badge');
+    const ratioDisplay = evalInfo.ratioFormatted.replace('.', ',');
+    const stageText = evalInfo.norms.shortStageLabel;
+
+    renderCookedDeficiencyCard(mainObj, evalInfo);
+
+    if (mainObj.isCooked) {
+      if (evalInfo.severity === 'danger') {
+        badgeEl.className = 'reassurance-badge danger';
+        badgeEl.textContent = `🚨 Nevyvážená pro trvalý růst štěněte (Ca:P ${ratioDisplay} : 1 · ${stageText})`;
+      } else {
+        badgeEl.className = 'reassurance-badge warn';
+        badgeEl.textContent = `⚠️ Vařená strava – vhodná ke střídání s granulemi (Ca:P ${ratioDisplay} : 1 · viz analýza níže)`;
+      }
+    } else if (evalInfo.severity === 'danger') {
+      badgeEl.className = 'reassurance-badge danger';
+      badgeEl.textContent = `🚨 Mimo minerální normu štěněte (Ca:P ${ratioDisplay} : 1 · ${stageText})`;
+    } else {
+      badgeEl.className = 'reassurance-badge';
+      badgeEl.textContent = `✅ Bezpečná dávka pro kosti a páteř (Ca:P ${ratioDisplay} : 1 · ${stageText})`;
+    }
+
+    // Varování pro věk pod doporučenou hranicí (např. vařená potrava < 13 týdnů)
+    const minAgeReq = Math.max(
+      mainObj.minRecommendedAgeWeeks || 8,
+      actualTopperG > 0 ? (topperObj.minRecommendedAgeWeeks || 8) : 8
+    );
+    const varnaWarn = document.getElementById('varna-warning');
+    varnaWarn.style.display = (ageWeeks < minAgeReq) ? 'flex' : 'none';
+
+    // 9. Záložka 2: Kalibrace BCS, upozornění, historie a SVG graf
+    setToggleButtonState(document.getElementById('btn-bcs-slim'), appState.bcsOffset === 0.10);
+    setToggleButtonState(document.getElementById('btn-bcs-ideal'), appState.bcsOffset === 0);
+    setToggleButtonState(document.getElementById('btn-bcs-heavy'), appState.bcsOffset === -0.10);
+
+    const { stagnated } = Engine.analyzeGrowthTrend(appState.weighings);
+    document.getElementById('stagnation-alert').style.display = stagnated ? 'flex' : 'none';
+
+    const waltham = Engine.checkWalthamRapidGain(appState.weighings);
+    const walthamBox = document.getElementById('waltham-alert');
+    if (waltham.warning) {
+      walthamBox.style.display = 'flex';
+      document.getElementById('waltham-pct').textContent = String(waltham.pctIncrease);
+    } else {
+      walthamBox.style.display = 'none';
+    }
+
+    renderHistoryList();
+    renderGrowthChart(appState.weighings);
+  }
+
+  /* ==========================================================================
+   * 5. OVLÁDÁNÍ ZÁLOŽEK, VÁŽENÍ, GRAFU A SDÍLENÍ S PARTNEREM
+   * ========================================================================== */
+  function switchTab(tabId, moveFocus = false) {
+    const isBowl = tabId === 'bowl-tab';
+    const btnBowl = document.getElementById('tab-btn-bowl');
+    const btnWeight = document.getElementById('tab-btn-weight');
+    const panelBowl = document.getElementById('bowl-tab');
+    const panelWeight = document.getElementById('weight-tab');
+
+    btnBowl.classList.toggle('active', isBowl);
+    btnBowl.setAttribute('aria-selected', String(isBowl));
+    btnBowl.tabIndex = isBowl ? 0 : -1;
+
+    btnWeight.classList.toggle('active', !isBowl);
+    btnWeight.setAttribute('aria-selected', String(!isBowl));
+    btnWeight.tabIndex = !isBowl ? 0 : -1;
+
+    panelBowl.classList.toggle('active', isBowl);
+    panelBowl.hidden = !isBowl;
+
+    panelWeight.classList.toggle('active', !isBowl);
+    panelWeight.hidden = isBowl;
+
+    if (moveFocus) {
+      (isBowl ? btnBowl : btnWeight).focus();
+    }
+  }
+
+  function toggleSupplementCheck(suppId) {
+    ensureTodaySuppChecks();
+    appState.suppChecks.byId[suppId] = !appState.suppChecks.byId[suppId];
+    saveStateToLocalStorage();
+    updateUI();
+  }
+
+  function addWeighingRecord(event) {
+    if (event) event.preventDefault();
+    const dateInput = document.getElementById('input-weigh-date').value;
+    const rawWeightStr = document.getElementById('input-weigh-kg').value.replace(',', '.');
+    const weightInput = parseFloat(rawWeightStr);
+    const noteInput = document.getElementById('input-weigh-note').value.trim();
+
+    if (!dateInput || !/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
+      showToast('⚠️ Prosím vyberte platné datum vážení');
+      return;
+    }
+
+    if (Engine.diffCalendarDays(Engine.BIRTH_DATE_STR, dateInput) < 0) {
+      showToast('⚠️ Datum vážení nemůže být před narozením Williama (31. 8. 2026)');
+      return;
+    }
+
+    const todayStr = Engine.getTodayLocalDate();
+    if (Engine.diffCalendarDays(todayStr, dateInput) > 1) {
+      showToast('⚠️ Nelze zadat vážení do budoucnosti');
+      return;
+    }
+
+    if (Number.isNaN(weightInput) || weightInput < MIN_WEIGHT_KG || weightInput > MAX_WEIGHT_KG) {
+      showToast('⚠️ Zadejte platnou hmotnost v rozmezí 0,40 – 15,00 kg');
+      return;
+    }
+
+    const newRecord = {
+      id: 'w-' + Date.now(),
+      date: dateInput,
+      weight: parseFloat(weightInput.toFixed(2)),
+      note: noteInput || `Vážení (${Math.round(Engine.getAgeInWeeks(dateInput))}. týden)`
+    };
+
+    const existingIndex = appState.weighings.findIndex(w => w.date === dateInput);
+    if (existingIndex >= 0) {
+      appState.weighings[existingIndex] = newRecord;
+    } else {
+      appState.weighings.push(newRecord);
+    }
+
+    appState.weighings.sort((a, b) => a.date.localeCompare(b.date));
+    const saved = saveStateToLocalStorage();
+    updateUI();
+
+    document.getElementById('input-weigh-kg').value = '';
+    document.getElementById('input-weigh-note').value = '';
+    showToast(saved ? '✅ Vážení bylo úspěšně uloženo!' : '⚠️ V náhledu bez úložiště je vážení uloženo jen dočasně');
+  }
+
+  function deleteWeighingRecord(id) {
+    if (appState.weighings.length <= 1) {
+      showToast('⚠️ Nelze smazat poslední zbývající záznam vážení');
+      return;
+    }
+    appState.weighings = appState.weighings.filter(w => w.id !== id);
+    saveStateToLocalStorage();
+    updateUI();
+    showToast('🗑️ Záznam vážení byl odstraněn');
+  }
+
+  function renderHistoryList() {
+    const listEl = document.getElementById('history-list');
+    listEl.innerHTML = '';
+    const sorted = [...appState.weighings].sort((a, b) => b.date.localeCompare(a.date));
+
+    sorted.forEach(w => {
+      const item = document.createElement('div');
+      item.className = 'history-item';
+
+      const info = document.createElement('div');
+      info.className = 'history-info';
+
+      const dateEl = document.createElement('div');
+      dateEl.className = 'history-date';
+      dateEl.textContent = `${w.date} (${Engine.formatAgeCzech(w.date)})`;
+
+      const noteDiv = document.createElement('div');
+      noteDiv.className = 'history-note';
+      noteDiv.textContent = w.note || 'Bez poznámky';
+
+      info.appendChild(dateEl);
+      info.appendChild(noteDiv);
+
+      const rightWrap = document.createElement('div');
+      rightWrap.className = 'history-right';
+
+      const weightEl = document.createElement('div');
+      weightEl.className = 'history-weight';
+      weightEl.textContent = `${w.weight.toFixed(2).replace('.', ',')} kg`;
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'delete-btn';
+      delBtn.textContent = '✕';
+      delBtn.setAttribute('aria-label', `Odstranit vážení ${w.weight.toFixed(2)} kg ze dne ${w.date}`);
+      delBtn.addEventListener('click', () => deleteWeighingRecord(w.id));
+
+      rightWrap.appendChild(weightEl);
+      rightWrap.appendChild(delBtn);
+
+      item.appendChild(info);
+      item.appendChild(rightWrap);
+      listEl.appendChild(item);
+    });
+  }
+
+  function renderGrowthChart(weighings) {
+    const svg = document.getElementById('growth-svg');
+    const adultKg = Engine.estimateAdultWeight(weighings);
+    document.getElementById('chart-adult-kg').textContent = `~${adultKg.toFixed(2).replace('.', ',')} kg`;
+
+    const svgWidth = 360;
+    const svgHeight = 200;
+    const padding = { top: 20, right: 20, bottom: 30, left: 36 };
+    const chartW = svgWidth - padding.left - padding.right;
+    const chartH = svgHeight - padding.top - padding.bottom;
+
+    const minW = 8;
+    const maxW = 52;
+    const minKg = 0.5;
+    const maxObserved = weighings.reduce((mx, w) => Math.max(mx, w.weight), 0);
+    const maxKg = Math.max(5.5, Math.ceil(Math.max(adultKg, maxObserved) + 0.5));
+
+    function getX(w) {
+      return padding.left + ((w - minW) / (maxW - minW)) * chartW;
+    }
+    function getY(kg) {
+      const clampedKg = Math.min(maxKg, Math.max(minKg, kg));
+      return padding.top + chartH - ((clampedKg - minKg) / (maxKg - minKg)) * chartH;
+    }
+
+    let svgInner = `<title>Růstová křivka Williama od 8. do 52. týdne věku s odhadem dospělé váhy ${adultKg.toFixed(2)} kg</title>`;
+
+    const ySteps = 4;
+    for (let i = 0; i <= ySteps; i++) {
+      const kgVal = minKg + (i / ySteps) * (maxKg - minKg);
+      const y = getY(kgVal);
+      svgInner += `<line x1="${padding.left}" y1="${y}" x2="${svgWidth - padding.right}" y2="${y}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="2,2"/>`;
+      svgInner += `<text x="${padding.left - 6}" y="${y + 3.5}" font-size="9" fill="#64748b" text-anchor="end">${kgVal.toFixed(1).replace('.', ',')}</text>`;
+    }
+
+    const xWeeks = [8, 16, 26, 36, 52];
+    xWeeks.forEach(w => {
+      const x = getX(w);
+      svgInner += `<line x1="${x}" y1="${padding.top}" x2="${x}" y2="${padding.top + chartH}" stroke="#f1f5f9" stroke-width="1"/>`;
+      svgInner += `<text x="${x}" y="${svgHeight - 10}" font-size="9" fill="#64748b" text-anchor="middle">${w}.t</text>`;
+    });
+
+    // Spojitá referenční křivka FEDIAF 2025 ukotvená na posledním vážení
+    let curvePath = '';
+    for (let w = minW; w <= maxW; w += 0.5) {
+      const projKg = Engine.getProjectedWeightAtWeeks(w, weighings);
+      const x = getX(w);
+      const y = getY(projKg);
+      curvePath += (w === minW ? `M ${x.toFixed(2)} ${y.toFixed(2)}` : ` L ${x.toFixed(2)} ${y.toFixed(2)}`);
+    }
+    svgInner += `<path d="${curvePath}" fill="none" stroke="#047857" stroke-width="2.5" stroke-dasharray="4,3"/>`;
+
+    // Naměřená vážení (opraveno: první viditelný bod vždy začíná příkazem 'M', i když existuje záznam < 8. týdne)
+    const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date));
+    let measuredPath = '';
+    let hasMoved = false;
+    sorted.forEach(wObj => {
+      const wAge = Engine.getAgeInWeeks(wObj.date);
+      if (wAge >= minW && wAge <= maxW) {
+        const x = getX(wAge);
+        const y = getY(wObj.weight);
+        measuredPath += (!hasMoved ? `M ${x.toFixed(2)} ${y.toFixed(2)}` : ` L ${x.toFixed(2)} ${y.toFixed(2)}`);
+        hasMoved = true;
+      }
+    });
+    if (measuredPath) {
+      svgInner += `<path d="${measuredPath}" fill="none" stroke="#d4af37" stroke-width="2"/>`;
+    }
+
+    sorted.forEach(wObj => {
+      const wAge = Engine.getAgeInWeeks(wObj.date);
+      if (wAge >= minW && wAge <= maxW) {
+        const x = getX(wAge);
+        const y = getY(wObj.weight);
+        svgInner += `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="4" fill="#d4af37" stroke="#022c22" stroke-width="1.5"/>`;
+      }
+    });
+
+    // Značka dnešního dne
+    const todayStr = Engine.getTodayLocalDate();
+    const todayAge = Engine.getAgeInWeeks(todayStr);
+    if (todayAge >= minW && todayAge <= maxW) {
+      const todayKg = Engine.getProjectedWeight(todayStr, weighings);
+      const xToday = getX(todayAge);
+      const yToday = getY(todayKg);
+      svgInner += `<line x1="${xToday.toFixed(2)}" y1="${padding.top}" x2="${xToday.toFixed(2)}" y2="${padding.top + chartH}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="2,2"/>`;
+      svgInner += `<circle cx="${xToday.toFixed(2)}" cy="${yToday.toFixed(2)}" r="6" fill="#f59e0b" stroke="#ffffff" stroke-width="2"/>`;
+    }
+
+    svg.innerHTML = svgInner;
+  }
+
+  function encodePartnerPayload(payload) {
+    const jsonStr = JSON.stringify(payload);
+    return btoa(encodeURIComponent(jsonStr));
+  }
+
+  function decodePartnerPayload(encoded) {
+    const jsonStr = decodeURIComponent(atob(encoded));
+    return JSON.parse(jsonStr);
+  }
+
+  async function shareWeighingsWithPartner() {
+    try {
+      const payload = {
+        w: appState.weighings,
+        b: appState.bcsOffset
+      };
+      const encoded = encodePartnerPayload(payload);
+      const url = `${window.location.origin}${window.location.pathname}?w=${encodeURIComponent(encoded)}`;
+
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const dummy = document.createElement('input');
+        dummy.value = url;
+        dummy.setAttribute('readonly', '');
+        dummy.style.position = 'fixed';
+        dummy.style.opacity = '0';
+        document.body.appendChild(dummy);
+        dummy.select();
+        document.execCommand('copy');
+        document.body.removeChild(dummy);
+      }
+
+      showToast('📋 Odkaz pro partnera zkopírován do schránky!');
+    } catch (_) {
+      showToast('⚠️ Nepodařilo se zkopírovat odkaz');
+    }
+  }
+
+  function checkPartnerUrlImport() {
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const wParam = urlParams.get('w');
+      if (!wParam) return;
+
+      const parsed = decodePartnerPayload(wParam);
+      if (parsed && Array.isArray(parsed.w)) {
+        const sanitized = sanitizeWeighingList(parsed.w);
+        if (sanitized.length > 0) {
+          appState.weighings = sanitized;
+          if ([-0.10, 0, 0.10].includes(parsed.b)) {
+            appState.bcsOffset = parsed.b;
+          }
+          saveStateToLocalStorage();
+          showToast('✅ Vážení synchronizována z partnerova odkazu!');
+          const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+          window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
+        }
+      }
+    } catch (e) {
+      console.warn('Nelze načíst data z URL parametru ?w=', e);
+    }
+  }
+
+  function showToast(msg) {
+    const toast = document.getElementById('toast-msg');
+    toast.textContent = msg;
+    toast.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.classList.remove('show');
+    }, 3200);
+  }
+
+  /* ==========================================================================
+   * 6. INICIALIZACE A POSLUCHAČE UDÁLOSTÍ
+   * ========================================================================== */
+  function bindEvents() {
+    document.getElementById('btn-weigh-shortcut').addEventListener('click', () => switchTab('weight-tab', true));
+    document.getElementById('tab-btn-bowl').addEventListener('click', () => switchTab('bowl-tab'));
+    document.getElementById('tab-btn-weight').addEventListener('click', () => switchTab('weight-tab'));
+
+    // Klávesnicová navigace šipkami mezi záložkami (ARIA Authoring Practices)
+    document.querySelector('.nav-tabs').addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const nextTab = document.getElementById('bowl-tab').classList.contains('active') ? 'weight-tab' : 'bowl-tab';
+        switchTab(nextTab, true);
+      }
+    });
+
+    document.getElementById('btn-meal-bf').addEventListener('click', () => {
+      appState.mealType = 'bf';
+      saveStateToLocalStorage();
+      updateUI();
+    });
+    document.getElementById('btn-meal-dn').addEventListener('click', () => {
+      appState.mealType = 'dn';
+      saveStateToLocalStorage();
+      updateUI();
+    });
+    document.getElementById('btn-boost-15').addEventListener('click', () => {
+      appState.boost15 = !appState.boost15;
+      saveStateToLocalStorage();
+      updateUI();
+    });
+
+    document.getElementById('base-brand-select').addEventListener('change', e => {
+      appState.baseBrandFilter = e.target.value;
+      populateBaseFoodSelect();
+      saveStateToLocalStorage();
+      updateUI();
+    });
+
+    document.getElementById('topper-brand-select').addEventListener('change', e => {
+      appState.topperBrandFilter = e.target.value;
+      populateTopperSelect();
+      saveStateToLocalStorage();
+      updateUI();
+    });
+
+    document.getElementById('kibble-select').addEventListener('change', e => {
+      appState.selectedBase = e.target.value;
+      saveStateToLocalStorage();
+      updateUI();
+    });
+
+    document.getElementById('topper-select').addEventListener('change', e => {
+      const newTopper = e.target.value;
+      const oldTopper = appState.selectedTopper;
+      appState.selectedTopper = newTopper;
+      if (newTopper === 'none') {
+        appState.topperMode = 'none';
+      } else if (oldTopper === 'none' || appState.topperMode === 'none') {
+        appState.topperMode = 'full';
+      }
+      saveStateToLocalStorage();
+      updateUI();
+    });
+
+    document.getElementById('btn-topper-none').addEventListener('click', () => {
+      appState.topperMode = 'none';
+      saveStateToLocalStorage();
+      updateUI();
+    });
+    document.getElementById('btn-topper-half').addEventListener('click', () => {
+      appState.topperMode = 'half';
+      saveStateToLocalStorage();
+      updateUI();
+    });
+    document.getElementById('btn-topper-full').addEventListener('click', () => {
+      appState.topperMode = 'full';
+      saveStateToLocalStorage();
+      updateUI();
+    });
+
+    document.getElementById('weighing-form').addEventListener('submit', addWeighingRecord);
+
+    document.getElementById('btn-bcs-slim').addEventListener('click', () => {
+      appState.bcsOffset = 0.10;
+      saveStateToLocalStorage();
+      updateUI();
+    });
+    document.getElementById('btn-bcs-ideal').addEventListener('click', () => {
+      appState.bcsOffset = 0.0;
+      saveStateToLocalStorage();
+      updateUI();
+    });
+    document.getElementById('btn-bcs-heavy').addEventListener('click', () => {
+      appState.bcsOffset = -0.10;
+      saveStateToLocalStorage();
+      updateUI();
+    });
+
+    document.getElementById('btn-share-partner').addEventListener('click', shareWeighingsWithPartner);
+  }
+
+  function initApp() {
+    loadStateFromLocalStorage();
+    renderBrandControls();
+    populateBaseFoodSelect();
+    populateTopperSelect();
+
+    const dateEl = document.getElementById('input-weigh-date');
+    const todayStr = Engine.getTodayLocalDate();
+    dateEl.min = Engine.BIRTH_DATE_STR;
+    dateEl.max = todayStr;
+    dateEl.value = todayStr;
+
+    document.getElementById('storage-warning').style.display = storagePersistent ? 'none' : 'flex';
+
+    bindEvents();
+    checkPartnerUrlImport();
+    updateUI();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initApp);
+  } else {
+    initApp();
+  }
+})();
