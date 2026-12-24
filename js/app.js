@@ -851,14 +851,14 @@
     for (let i = 0; i <= ySteps; i++) {
       const kgVal = minKg + (i / ySteps) * (maxKg - minKg);
       const y = getY(kgVal);
-      svgInner += `<line x1="${padding.left}" y1="${y}" x2="${svgWidth - padding.right}" y2="${y}" stroke="#e5e7eb" stroke-width="1"/>`;
-      svgInner += `<text x="${padding.left - 8}" y="${y + 3.5}" font-size="9.5" fill="#6b7280" text-anchor="end">${kgVal.toFixed(1).replace('.', ',')}</text>`;
+      svgInner += `<line x1="${padding.left}" y1="${y}" x2="${svgWidth - padding.right}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`;
+      svgInner += `<text x="${padding.left - 8}" y="${y + 3.5}" font-size="9.5" fill="var(--ink-muted)" text-anchor="end">${kgVal.toFixed(1).replace('.', ',')}</text>`;
     }
 
     const xWeeks = [8, 16, 26, 36, 52];
     xWeeks.forEach(w => {
       const x = getX(w);
-      svgInner += `<text x="${x}" y="${svgHeight - 8}" font-size="9.5" fill="#6b7280" text-anchor="middle">${w}. týden</text>`;
+      svgInner += `<text x="${x}" y="${svgHeight - 8}" font-size="9.5" fill="var(--ink-muted)" text-anchor="middle">${w}. týden</text>`;
     });
 
     // Projekční křivka FEDIAF 2025
@@ -869,7 +869,7 @@
       const y = getY(projKg);
       curvePath += (w === minW ? `M ${x.toFixed(2)} ${y.toFixed(2)}` : ` L ${x.toFixed(2)} ${y.toFixed(2)}`);
     }
-    svgInner += `<path d="${curvePath}" fill="none" stroke="#14362b" stroke-width="2" stroke-dasharray="4,3"/>`;
+    svgInner += `<path d="${curvePath}" fill="none" stroke="var(--chart-proj)" stroke-width="2" stroke-dasharray="4,3"/>`;
 
     // Naměřená vážení
     const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date));
@@ -885,7 +885,7 @@
       }
     });
     if (measuredPath) {
-      svgInner += `<path d="${measuredPath}" fill="none" stroke="#111827" stroke-width="1.75"/>`;
+      svgInner += `<path d="${measuredPath}" fill="none" stroke="var(--ink)" stroke-width="1.75"/>`;
     }
 
     sorted.forEach(wObj => {
@@ -893,7 +893,7 @@
       if (wAge >= minW && wAge <= maxW) {
         const x = getX(wAge);
         const y = getY(wObj.weight);
-        svgInner += `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3.5" fill="#111827" stroke="#ffffff" stroke-width="1.5"/>`;
+        svgInner += `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3.5" fill="var(--ink)" stroke="var(--surface)" stroke-width="1.5"/>`;
       }
     });
 
@@ -904,8 +904,8 @@
       const todayKg = Engine.getProjectedWeight(todayStr, weighings);
       const xToday = getX(todayAge);
       const yToday = getY(todayKg);
-      svgInner += `<line x1="${xToday.toFixed(2)}" y1="${padding.top}" x2="${xToday.toFixed(2)}" y2="${padding.top + chartH}" stroke="#9ca3af" stroke-width="1" stroke-dasharray="2,2"/>`;
-      svgInner += `<circle cx="${xToday.toFixed(2)}" cy="${yToday.toFixed(2)}" r="5" fill="#14362b" stroke="#ffffff" stroke-width="2"/>`;
+      svgInner += `<line x1="${xToday.toFixed(2)}" y1="${padding.top}" x2="${xToday.toFixed(2)}" y2="${padding.top + chartH}" stroke="var(--ink-faint)" stroke-width="1" stroke-dasharray="2,2"/>`;
+      svgInner += `<circle cx="${xToday.toFixed(2)}" cy="${yToday.toFixed(2)}" r="5" fill="var(--chart-today)" stroke="var(--surface)" stroke-width="2"/>`;
     }
 
     svg.innerHTML = svgInner;
@@ -986,9 +986,45 @@
   }
 
   /* ==========================================================================
-   * 6. INICIALIZACE A POSLUCHAČE UDÁLOSTÍ
+   * 6. PŘEPÍNAČ SVĚTLÉHO / TMAVÉHO REŽIMU (dle Modern Web Guidance)
+   * ========================================================================== */
+  function getSystemScheme() {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
+  function toggleColorScheme() {
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (!meta) return;
+    const current = (meta.content === 'dark' || meta.content === 'light')
+      ? meta.content
+      : getSystemScheme();
+    const target = current === 'dark' ? 'light' : 'dark';
+    const system = getSystemScheme();
+
+    if (target === system) {
+      try { localStorage.removeItem('color-scheme'); } catch (_) {}
+      meta.content = 'light dark';
+    } else {
+      try { localStorage.setItem('color-scheme', target); } catch (_) {}
+      meta.content = target;
+    }
+  }
+
+  /* ==========================================================================
+   * 7. INICIALIZACE A POSLUCHAČE UDÁLOSTÍ
    * ========================================================================== */
   function bindEvents() {
+    document.getElementById('btn-theme-toggle').addEventListener('click', toggleColorScheme);
+
+    window.addEventListener('storage', e => {
+      if (e.key === 'color-scheme') {
+        const meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) {
+          meta.content = (e.newValue === 'light' || e.newValue === 'dark') ? e.newValue : 'light dark';
+        }
+      }
+    });
+
     document.getElementById('btn-weigh-shortcut').addEventListener('click', () => {
       switchTab('weight-tab');
       document.getElementById('input-weigh-kg').focus();

@@ -3,43 +3,83 @@
  * Clean, calm, editorial/clinical precision across mobile, tablet & desktop
  * ========================================================================== */
 :root {
-  --bg: #f6f7f6;
-  --surface: #ffffff;
-  --surface-subtle: #f9faf9;
-  --surface-muted: #f1f3f2;
-  --ink: #111827;
-  --ink-secondary: #374151;
-  --ink-muted: #6b7280;
-  --ink-faint: #9ca3af;
-  --border: #e5e7eb;
-  --border-strong: #d1d5db;
+  color-scheme: light dark;
 
-  --accent: #14362b;
-  --accent-hover: #0e281f;
-  --accent-soft: #eef3f0;
-  --accent-border: #c6d6cd;
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
 
-  --ok-text: #0f5132;
-  --ok-bg: #f2fbf6;
-  --ok-border: #c3e6d1;
-  --ok-dot: #16a34a;
+  --bg: light-dark(#f6f7f6, #0d1110);
+  --surface: light-dark(#ffffff, #151a18);
+  --surface-subtle: light-dark(#f9faf9, #1b221f);
+  --surface-muted: light-dark(#f1f3f2, #232b28);
+  --ink: light-dark(#111827, #f3f4f6);
+  --ink-secondary: light-dark(#374151, #d1d5db);
+  --ink-muted: light-dark(#6b7280, #9ca3af);
+  --ink-faint: light-dark(#9ca3af, #6b7280);
+  --border: light-dark(#e5e7eb, #26302c);
+  --border-strong: light-dark(#d1d5db, #35423d);
 
-  --warn-text: #7c2d12;
-  --warn-bg: #fffbeb;
-  --warn-border: #f5d996;
-  --warn-dot: #d97706;
+  --accent: light-dark(#14362b, #6ee7b7);
+  --accent-hover: light-dark(#0e281f, #a7f3d0);
+  --accent-solid: light-dark(#14362b, #1f513f);
+  --accent-solid-hover: light-dark(#0e281f, #27634d);
+  --accent-solid-border: light-dark(#14362b, #367a61);
+  --accent-soft: light-dark(#eef3f0, #162b23);
+  --accent-border: light-dark(#c6d6cd, #285241);
+  --focus-ring: light-dark(rgba(20, 54, 43, 0.14), rgba(110, 231, 183, 0.2));
 
-  --danger-text: #881337;
-  --danger-bg: #fff1f2;
-  --danger-border: #fecdd3;
-  --danger-dot: #e11d48;
+  --ok-text: light-dark(#0f5132, #86efac);
+  --ok-bg: light-dark(#f2fbf6, #11261d);
+  --ok-border: light-dark(#c3e6d1, #1f4d38);
+  --ok-dot: light-dark(#16a34a, #4ade80);
+
+  --warn-text: light-dark(#7c2d12, #fcd34d);
+  --warn-bg: light-dark(#fffbeb, #261c0b);
+  --warn-border: light-dark(#f5d996, #5c4214);
+  --warn-dot: light-dark(#d97706, #fbbf24);
+
+  --danger-text: light-dark(#881337, #fda4af);
+  --danger-bg: light-dark(#fff1f2, #2a1217);
+  --danger-border: light-dark(#fecdd3, #692332);
+  --danger-dot: light-dark(#e11d48, #fb7185);
+
+  --deficiency-inner-bg: light-dark(rgba(255, 255, 255, 0.82), rgba(13, 17, 16, 0.55));
+  --deficiency-inner-border: light-dark(rgba(124, 45, 18, 0.12), rgba(252, 211, 77, 0.16));
+  --deficiency-crit-border: light-dark(rgba(136, 19, 55, 0.15), rgba(253, 164, 175, 0.18));
+  --deficiency-highlight-bg: light-dark(rgba(255, 241, 242, 0.9), rgba(42, 18, 23, 0.85));
+
+  --chart-proj: light-dark(#14362b, #52b788);
+  --chart-today: light-dark(#14362b, #6ee7b7);
+
+  --toast-bg: light-dark(#111827, #f3f4f6);
+  --toast-ink: light-dark(#ffffff, #111827);
+
+  --scrollbar-thumb: light-dark(#9ca3af, #4b5563);
+  --scrollbar-track: light-dark(#f1f3f2, #151a18);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: var(--accent);
+
+  --select-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234b5563' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+
+  @media (prefers-color-scheme: dark) {
+    &:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+      --select-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+    }
+  }
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    --select-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  }
 
   --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.04);
-  --shadow-seg: 0 1px 2px rgba(17, 24, 39, 0.08), 0 0 0 1px rgba(17, 24, 39, 0.04);
+  --shadow-xs: 0 1px 2px light-dark(rgba(17, 24, 39, 0.04), rgba(0, 0, 0, 0.25));
+  --shadow-seg: 0 1px 2px light-dark(rgba(17, 24, 39, 0.08), rgba(0, 0, 0, 0.35)), 0 0 0 1px light-dark(rgba(17, 24, 39, 0.04), rgba(255, 255, 255, 0.06));
 }
 
 *,
@@ -118,7 +158,7 @@ summary {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 
@@ -149,6 +189,13 @@ h1 {
   color: var(--ink-muted);
 }
 
+.header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
 /* Navigation Segmented Control */
 .nav-tabs {
   display: grid;
@@ -156,7 +203,7 @@ h1 {
   background: var(--surface-muted);
   padding: 3px;
   border-radius: var(--radius-sm);
-  width: 100%;
+  flex: 1;
 }
 
 .tab-btn {
@@ -180,6 +227,56 @@ h1 {
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-seg);
+}
+
+/* Minimalist Dark Mode Toggle Button */
+.theme-toggle-btn {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.theme-option-to-dark,
+.theme-option-to-light {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.theme-option-to-light {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-option-to-dark {
+    display: none;
+  }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-option-to-light {
+    display: inline-flex;
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-option-to-dark {
+  display: none;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-option-to-light {
+  display: inline-flex;
 }
 
 /* Metrics Strip */
@@ -344,7 +441,7 @@ input[type="text"] {
 }
 
 select {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%234b5563' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  background-image: var(--select-chevron);
   background-repeat: no-repeat;
   background-position: right 11px center;
   background-size: 15px;
@@ -353,14 +450,14 @@ select {
 
 select:hover,
 input:hover {
-  border-color: #9ca3af;
+  border-color: var(--ink-faint);
 }
 
 select:focus,
 input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(20, 54, 43, 0.1);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 /* Segmented Option Grids */
@@ -401,8 +498,8 @@ input:focus {
 }
 
 .choice-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid-border);
   color: #ffffff;
 }
 
@@ -463,7 +560,7 @@ input:focus {
 }
 
 .switch-row-btn.active .switch-indicator {
-  background: var(--accent);
+  background: var(--accent-solid);
   color: #ffffff;
 }
 
@@ -696,8 +793,8 @@ input:focus {
 }
 
 .supp-check-btn.checked {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid-border);
   color: #ffffff;
 }
 
@@ -808,18 +905,18 @@ input:focus {
 }
 
 .deficiency-section {
-  background: rgba(255, 255, 255, 0.82);
+  background: var(--deficiency-inner-bg);
   border-radius: var(--radius-xs);
   padding: 9px 11px;
-  border: 1px solid rgba(124, 45, 18, 0.12);
+  border: 1px solid var(--deficiency-inner-border);
 }
 
 .deficiency-card.critical .deficiency-section {
-  border-color: rgba(136, 19, 55, 0.15);
+  border-color: var(--deficiency-crit-border);
 }
 
 .deficiency-section-highlight {
-  background: rgba(255, 241, 242, 0.9);
+  background: var(--deficiency-highlight-bg);
   border-color: var(--danger-border);
 }
 
@@ -844,9 +941,9 @@ input:focus {
 
 /* Buttons */
 .btn-primary {
-  background: var(--accent);
+  background: var(--accent-solid);
   color: #ffffff;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-solid-border);
   padding: 11px 16px;
   border-radius: var(--radius-sm);
   font-size: 0.88rem;
@@ -860,7 +957,7 @@ input:focus {
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
 }
 
 .btn-secondary {
@@ -880,7 +977,7 @@ input:focus {
 
 .btn-secondary:hover {
   background: var(--surface-subtle);
-  border-color: #9ca3af;
+  border-color: var(--ink-faint);
 }
 
 /* Weighing Form & History */
@@ -1016,7 +1113,7 @@ svg.growth-chart {
 .legend-swatch-proj {
   width: 14px;
   height: 2px;
-  background: var(--accent);
+  background: var(--chart-proj);
 }
 
 .legend-swatch-meas {
@@ -1102,13 +1199,13 @@ details.methodology[open] .chevron-icon {
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%) translateY(90px);
-  background: var(--ink);
-  color: #ffffff;
+  background: var(--toast-bg);
+  color: var(--toast-ink);
   padding: 10px 16px;
   border-radius: var(--radius-sm);
   font-size: 0.82rem;
   font-weight: 500;
-  box-shadow: 0 8px 24px rgba(17, 24, 39, 0.18);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   z-index: 100;
   opacity: 0;
   transition: transform 0.22s ease, opacity 0.22s ease;
@@ -1164,9 +1261,13 @@ details.methodology[open] .chevron-icon {
     align-items: center;
   }
 
-  .nav-tabs {
+  .header-controls {
     width: auto;
-    min-width: 280px;
+  }
+
+  .nav-tabs {
+    flex: none;
+    min-width: 260px;
   }
 
   .details-content {
