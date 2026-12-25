@@ -733,13 +733,45 @@
 
         <!-- Očkování -->
         <div class="vr-group" data-vr-group="vaccinations">
-          <div class="field-group">
-            <label for="vr-vac-title">Název očkování *</label>
-            <input type="text" id="vr-vac-title" name="vacTitle" maxlength="120" required autofocus placeholder="Např. Vzteklina, DHPPi+L4">
+          <div class="field-group catalog-picker" id="vr-vac-picker">
+            <label for="vr-vac-trigger">Vakcína (výběr z nabídky v ČR) *</label>
+            <button type="button" class="catalog-select-trigger" id="vr-vac-trigger" aria-expanded="false" aria-controls="vr-vac-panel">
+              <span class="catalog-trigger-text is-placeholder" id="vr-vac-trigger-text">Vyberte vakcínu z rozbalovací tabulky…</span>
+              <svg class="chevron-icon catalog-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="catalog-picker-panel" id="vr-vac-panel" hidden>
+              <div class="catalog-search-bar">
+                <input type="search" id="vr-vac-search" placeholder="Filtrovat vakcíny (nepovinné)…" autocomplete="off" spellcheck="false" aria-label="Filtrovat vakcíny">
+              </div>
+              <div class="catalog-table-wrap" tabindex="0" role="region" aria-label="Tabulka vakcín v ČR">
+                <table class="catalog-table" id="vr-vac-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Vakcína</th>
+                      <th scope="col">Proti čemu (spektrum)</th>
+                      <th scope="col">Přeočkování</th>
+                    </tr>
+                  </thead>
+                  <tbody id="vr-vac-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="custom-entry-wrap" id="vr-vac-custom-wrap" hidden>
+            <div class="field-group">
+              <label for="vr-vac-title">Název očkování *</label>
+              <input type="text" id="vr-vac-title" name="vacTitle" maxlength="120" placeholder="Např. Vzteklina, DHPPi+L4">
+            </div>
+            <div class="field-group">
+              <label for="vr-vac-product">Název vakcíny</label>
+              <input type="text" id="vr-vac-product" name="vacProduct" maxlength="120" placeholder="Např. Nobivac Rabies">
+            </div>
           </div>
           <div class="field-group">
-            <label for="vr-vac-product">Vakcína / šarže</label>
-            <input type="text" id="vr-vac-product" name="vacProduct" maxlength="120" placeholder="Např. Nobivac Rabies, č. šarže">
+            <label for="vr-vac-batch">Číslo šarže (volitelné)</label>
+            <input type="text" id="vr-vac-batch" name="vacBatch" maxlength="40" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="Např. A123B01">
           </div>
           <div class="seg-grid-2">
             <div class="field-group">
@@ -750,6 +782,12 @@
               <label for="vr-vac-next">Příští přeočkování</label>
               <input type="date" id="vr-vac-next" name="vacNextDate">
             </div>
+          </div>
+          <div class="quick-chips" role="group" aria-label="Rychlé nastavení příštího přeočkování">
+            <button type="button" class="chip-btn" data-date-offset-target="vr-vac-next" data-date-base="vr-vac-date" data-offset-days="21">+3 týdny</button>
+            <button type="button" class="chip-btn" data-date-offset-target="vr-vac-next" data-date-base="vr-vac-date" data-offset-months="12">+1 rok</button>
+            <button type="button" class="chip-btn" data-date-offset-target="vr-vac-next" data-date-base="vr-vac-date" data-offset-months="24">+2 roky</button>
+            <button type="button" class="chip-btn" data-date-offset-target="vr-vac-next" data-date-base="vr-vac-date" data-offset-months="36">+3 roky</button>
           </div>
           <div class="field-group">
             <label for="vr-vac-vet">Veterinář / klinika</label>
@@ -776,9 +814,37 @@
               </label>
             </div>
           </fieldset>
-          <div class="field-group">
-            <label for="vr-dew-product">Název přípravku *</label>
-            <input type="text" id="vr-dew-product" name="dewProduct" maxlength="120" required disabled placeholder="Např. Milbemax, Simparica Trio">
+          <div class="field-group catalog-picker" id="vr-dew-picker">
+            <label for="vr-dew-trigger" id="vr-dew-picker-label">Přípravek (výběr z nabídky v ČR) *</label>
+            <button type="button" class="catalog-select-trigger" id="vr-dew-trigger" aria-expanded="false" aria-controls="vr-dew-panel" disabled>
+              <span class="catalog-trigger-text is-placeholder" id="vr-dew-trigger-text">Vyberte přípravek z rozbalovací tabulky…</span>
+              <svg class="chevron-icon catalog-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="catalog-picker-panel" id="vr-dew-panel" hidden>
+              <div class="catalog-search-bar">
+                <input type="search" id="vr-dew-search" placeholder="Filtrovat přípravky (nepovinné)…" autocomplete="off" spellcheck="false" aria-label="Filtrovat přípravky" disabled>
+              </div>
+              <div class="catalog-table-wrap" tabindex="0" role="region" aria-label="Tabulka odčervení a antiparazitik v ČR">
+                <table class="catalog-table" id="vr-dew-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Přípravek</th>
+                      <th scope="col">Účinek / určení</th>
+                      <th scope="col">Forma a interval</th>
+                    </tr>
+                  </thead>
+                  <tbody id="vr-dew-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="custom-entry-wrap" id="vr-dew-custom-wrap" hidden>
+            <div class="field-group">
+              <label for="vr-dew-product">Vlastní název přípravku *</label>
+              <input type="text" id="vr-dew-product" name="dewProduct" maxlength="120" disabled placeholder="Např. Milbemax, Simparica Trio">
+            </div>
           </div>
           <div class="seg-grid-2">
             <div class="field-group">
@@ -790,6 +856,13 @@
               <input type="date" id="vr-dew-next" name="dewNextDate" disabled>
             </div>
           </div>
+          <div class="quick-chips" role="group" aria-label="Rychlé nastavení dalšího termínu">
+            <button type="button" class="chip-btn" data-date-offset-target="vr-dew-next" data-date-base="vr-dew-date" data-offset-days="14" disabled>+2 týdny</button>
+            <button type="button" class="chip-btn" data-date-offset-target="vr-dew-next" data-date-base="vr-dew-date" data-offset-months="1" disabled>+1 měsíc</button>
+            <button type="button" class="chip-btn" data-date-offset-target="vr-dew-next" data-date-base="vr-dew-date" data-offset-days="35" disabled>+5 týdnů</button>
+            <button type="button" class="chip-btn" data-date-offset-target="vr-dew-next" data-date-base="vr-dew-date" data-offset-months="3" disabled>+3 měsíce</button>
+            <button type="button" class="chip-btn" data-date-offset-target="vr-dew-next" data-date-base="vr-dew-date" data-offset-months="8" disabled>+8 měsíců</button>
+          </div>
           <div class="field-group">
             <label for="vr-dew-note">Dávka / poznámka</label>
             <textarea id="vr-dew-note" name="dewNote" rows="2" maxlength="500" disabled placeholder="Např. 1 tableta pro psy do 5 kg"></textarea>
@@ -798,9 +871,37 @@
 
         <!-- Léky a dávkování -->
         <div class="vr-group" data-vr-group="medications" hidden>
-          <div class="field-group">
-            <label for="vr-med-name">Název léku *</label>
-            <input type="text" id="vr-med-name" name="medName" maxlength="120" required disabled placeholder="Např. Probican pasta, Metronidazole">
+          <div class="field-group catalog-picker" id="vr-med-picker">
+            <label for="vr-med-trigger">Lék (výběr z nabídky v ČR) *</label>
+            <button type="button" class="catalog-select-trigger" id="vr-med-trigger" aria-expanded="false" aria-controls="vr-med-panel" disabled>
+              <span class="catalog-trigger-text is-placeholder" id="vr-med-trigger-text">Vyberte lék z rozbalovací tabulky…</span>
+              <svg class="chevron-icon catalog-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div class="catalog-picker-panel" id="vr-med-panel" hidden>
+              <div class="catalog-search-bar">
+                <input type="search" id="vr-med-search" placeholder="Filtrovat léky (nepovinné)…" autocomplete="off" spellcheck="false" aria-label="Filtrovat léky" disabled>
+              </div>
+              <div class="catalog-table-wrap" tabindex="0" role="region" aria-label="Tabulka léků pro psy v ČR">
+                <table class="catalog-table" id="vr-med-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Lék / přípravek</th>
+                      <th scope="col">Účel použití</th>
+                      <th scope="col">Forma</th>
+                    </tr>
+                  </thead>
+                  <tbody id="vr-med-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="custom-entry-wrap" id="vr-med-custom-wrap" hidden>
+            <div class="field-group">
+              <label for="vr-med-name">Vlastní název léku *</label>
+              <input type="text" id="vr-med-name" name="medName" maxlength="120" disabled placeholder="Např. Probican pasta, Metronidazole">
+            </div>
           </div>
           <div class="seg-grid-2">
             <div class="field-group">
@@ -811,6 +912,14 @@
               <label for="vr-med-dosage">Dávkování a frekvence</label>
               <input type="text" id="vr-med-dosage" name="medDosage" maxlength="120" disabled placeholder="Např. 1 tbl 2× denně">
             </div>
+          </div>
+          <div class="quick-chips" role="group" aria-label="Rychlá volba dávkování">
+            <button type="button" class="chip-btn" data-dosage-preset="1× denně" disabled>1× denně</button>
+            <button type="button" class="chip-btn" data-dosage-preset="2× denně" disabled>2× denně</button>
+            <button type="button" class="chip-btn" data-dosage-preset="3× denně" disabled>3× denně</button>
+            <button type="button" class="chip-btn" data-dosage-preset="1 tbl 2× denně" disabled>1 tbl 2× denně</button>
+            <button type="button" class="chip-btn" data-dosage-preset="½ tbl 2× denně" disabled>½ tbl 2× denně</button>
+            <button type="button" class="chip-btn" data-dosage-preset="Dle váhy" disabled>Dle váhy</button>
           </div>
           <div class="seg-grid-2">
             <div class="field-group">
@@ -899,6 +1008,7 @@
 <article class="vet-print-sheet" id="vet-print-sheet" aria-hidden="true"></article>
 
 <script defer src="./data/catalog.js"></script>
+<script defer src="./data/vet-catalog.js"></script>
 <script defer src="./js/nutrition-engine.js"></script>
 <script defer src="./js/vetkarta.js"></script>
 <script defer src="./js/app.js"></script>

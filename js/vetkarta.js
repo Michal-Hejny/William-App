@@ -65,6 +65,26 @@
     return null;
   }
 
+  function getVetCatalog() {
+    if (root.WilliamVetCatalog) return root.WilliamVetCatalog;
+    if (typeof require === 'function') {
+      try {
+        return require('../data/vet-catalog.js');
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
   /* ==========================================================================
    * 1. DATUMOVÉ A TEXTOVÉ POMOCNÉ FUNKCE
    * ========================================================================== */
@@ -1590,15 +1610,349 @@
     notifyToast(storageAvailable ? 'Poznámky k péči uloženy.' : 'Poznámky uloženy pouze pro tuto relaci.');
   }
 
+  const PICKER_CUSTOM_ID = '__custom__';
+  const PICKER_DOM = Object.freeze({
+    vac: {
+      trigger: 'vr-vac-trigger',
+      triggerText: 'vr-vac-trigger-text',
+      panel: 'vr-vac-panel',
+      search: 'vr-vac-search',
+      tbody: 'vr-vac-tbody',
+      customWrap: 'vr-vac-custom-wrap',
+      focusOnCustom: 'vr-vac-title',
+      placeholder: 'Vyberte vakcínu z rozbalovací tabulky…',
+      customLabel: 'Jiná vakcína (vlastní zadání)'
+    },
+    dew: {
+      trigger: 'vr-dew-trigger',
+      triggerText: 'vr-dew-trigger-text',
+      panel: 'vr-dew-panel',
+      search: 'vr-dew-search',
+      tbody: 'vr-dew-tbody',
+      customWrap: 'vr-dew-custom-wrap',
+      focusOnCustom: 'vr-dew-product',
+      placeholder: 'Vyberte přípravek z rozbalovací tabulky…',
+      customLabel: 'Jiný přípravek (vlastní zadání)'
+    },
+    med: {
+      trigger: 'vr-med-trigger',
+      triggerText: 'vr-med-trigger-text',
+      panel: 'vr-med-panel',
+      search: 'vr-med-search',
+      tbody: 'vr-med-tbody',
+      customWrap: 'vr-med-custom-wrap',
+      focusOnCustom: 'vr-med-name',
+      placeholder: 'Vyberte lék z rozbalovací tabulky…',
+      customLabel: 'Jiný lék (vlastní zadání)'
+    }
+  });
+
+  const pickerState = {
+    vac: { selectedId: null, item: null, nextManualOverride: false },
+    dew: { selectedId: null, item: null, nextManualOverride: false, lastAutoNote: '' },
+    med: { selectedId: null, item: null }
+  };
+
+  function getCatalogItemsForKey(key) {
+    const cat = getVetCatalog();
+    if (!cat) return [];
+    if (key === 'vac') return cat.VACCINES || [];
+    if (key === 'dew') {
+      const isEcto = document.getElementById('vr-dew-sub-ectoparasites')?.checked;
+      return isEcto ? (cat.ECTOPARASITICS || []) : (cat.DEWORMERS || []);
+    }
+    if (key === 'med') return cat.MEDICATIONS || [];
+    return [];
+  }
+
+  function updateDewPickerLabels() {
+    const isEcto = document.getElementById('vr-dew-sub-ectoparasites')?.checked;
+    const labelEl = document.getElementById('vr-dew-picker-label');
+    const searchEl = document.getElementById('vr-dew-search');
+    if (labelEl) {
+      labelEl.textContent = isEcto
+        ? 'Antiparazitikum – klíšťata a blechy (nabídka v ČR) *'
+        : 'Odčervení (výběr z nabídky v ČR) *';
+    }
+    if (searchEl) {
+      searchEl.placeholder = isEcto
+        ? 'Filtrovat antiparazitika (nepovinné)…'
+        : 'Filtrovat odčervení (nepovinné)…';
+    }
+  }
+
+  function closeCatalogPanel(key) {
+    const cfg = PICKER_DOM[key];
+    if (!cfg) return;
+    const panel = document.getElementById(cfg.panel);
+    const trigger = document.getElementById(cfg.trigger);
+    if (panel) panel.hidden = true;
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  }
+
+  function closeAllCatalogPanels(exceptKey = null) {
+    ['vac', 'dew', 'med'].forEach(k => {
+      if (k !== exceptKey) closeCatalogPanel(k);
+    });
+  }
+
+  function getOpenCatalogPanelKey() {
+    return ['vac', 'dew', 'med'].find(k => {
+      const panel = document.getElementById(PICKER_DOM[k].panel);
+      return panel && !panel.hidden;
+    }) || null;
+  }
+
+  function toggleCatalogPanel(key) {
+    const cfg = PICKER_DOM[key];
+    const panel = document.getElementById(cfg.panel);
+    const trigger = document.getElementById(cfg.trigger);
+    if (!panel || !trigger) return;
+    const willOpen = panel.hidden;
+    closeAllCatalogPanels(willOpen ? key : null);
+    panel.hidden = !willOpen;
+    trigger.setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) {
+      if (key === 'dew') updateDewPickerLabels();
+      const searchEl = document.getElementById(cfg.search);
+      if (searchEl) searchEl.value = '';
+      renderCatalogTable(key, '');
+      const selectedRow = panel.querySelector('.catalog-item-row.is-selected');
+      if (selectedRow && typeof selectedRow.scrollIntoView === 'function') {
+        selectedRow.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+
+  function updatePickerTriggerUI(key) {
+    const cfg = PICKER_DOM[key];
+    const textEl = document.getElementById(cfg.triggerText);
+    const ps = pickerState[key];
+    if (!textEl) return;
+
+    if (ps.selectedId === PICKER_CUSTOM_ID) {
+      textEl.textContent = cfg.customLabel;
+      textEl.classList.remove('is-placeholder');
+      return;
+    }
+
+    if (ps.item) {
+      let display = '';
+      if (key === 'vac') display = `${ps.item.product} · ${ps.item.title} (${ps.item.intervalLabel})`;
+      else if (key === 'dew') display = `${ps.item.product} (${ps.item.formIntervalLabel})`;
+      else if (key === 'med') display = `${ps.item.name} (${ps.item.formLabel})`;
+      textEl.textContent = display;
+      textEl.classList.remove('is-placeholder');
+      return;
+    }
+
+    textEl.textContent = cfg.placeholder;
+    textEl.classList.add('is-placeholder');
+  }
+
+  function syncCustomWrapForKey(key, groupActive) {
+    const cfg = PICKER_DOM[key];
+    const isCustom = pickerState[key].selectedId === PICKER_CUSTOM_ID;
+    const wrap = document.getElementById(cfg.customWrap);
+    if (wrap) wrap.hidden = !isCustom;
+    const requiredEl = document.getElementById(cfg.focusOnCustom);
+    if (requiredEl) requiredEl.required = Boolean(groupActive && isCustom);
+  }
+
+  function renderCatalogTable(key, query = '') {
+    const cfg = PICKER_DOM[key];
+    const tbody = document.getElementById(cfg.tbody);
+    if (!tbody) return;
+    tbody.innerHTML = '';
+
+    const items = getCatalogItemsForKey(key);
+    const normQuery = normalizeSearchText(query);
+
+    const filtered = normQuery
+      ? items.filter(it => {
+          const hay = normalizeSearchText([
+            it.group,
+            it.product,
+            it.title,
+            it.name,
+            it.spectrum,
+            it.purpose,
+            it.intervalLabel,
+            it.formIntervalLabel,
+            it.formLabel
+          ].filter(Boolean).join(' '));
+          return hay.includes(normQuery);
+        })
+      : items;
+
+    const currentSelectedId = pickerState[key].selectedId;
+    let lastGroup = '';
+
+    if (filtered.length === 0) {
+      const emptyTr = document.createElement('tr');
+      emptyTr.className = 'catalog-empty-row';
+      emptyTr.innerHTML = `<td colspan="3">Žádný přípravek neodpovídá filtru — můžete zvolit vlastní zadání níže.</td>`;
+      tbody.appendChild(emptyTr);
+    } else {
+      filtered.forEach(item => {
+        if (item.group && item.group !== lastGroup) {
+          lastGroup = item.group;
+          const grpTr = document.createElement('tr');
+          grpTr.className = 'catalog-group-row';
+          grpTr.innerHTML = `<th colspan="3" scope="colgroup">${escapeHtml(lastGroup)}</th>`;
+          tbody.appendChild(grpTr);
+        }
+
+        const tr = document.createElement('tr');
+        tr.className = `catalog-item-row${item.id === currentSelectedId ? ' is-selected' : ''}`;
+        tr.setAttribute('data-catalog-id', item.id);
+        tr.tabIndex = 0;
+
+        if (key === 'vac') {
+          tr.innerHTML = `
+            <td class="col-primary"><strong>${escapeHtml(item.product)}</strong><span class="col-sub">${escapeHtml(item.title)}</span></td>
+            <td class="col-secondary">${escapeHtml(item.spectrum)}</td>
+            <td class="col-meta"><span class="record-pill pill-neutral">${escapeHtml(item.intervalLabel)}</span></td>
+          `;
+        } else if (key === 'dew') {
+          tr.innerHTML = `
+            <td class="col-primary"><strong>${escapeHtml(item.product)}</strong></td>
+            <td class="col-secondary">${escapeHtml(item.spectrum)}</td>
+            <td class="col-meta"><span class="record-pill pill-neutral">${escapeHtml(item.formIntervalLabel)}</span></td>
+          `;
+        } else {
+          tr.innerHTML = `
+            <td class="col-primary"><strong>${escapeHtml(item.name)}</strong></td>
+            <td class="col-secondary">${escapeHtml(item.purpose)}</td>
+            <td class="col-meta"><span class="record-pill pill-neutral">${escapeHtml(item.formLabel)}</span></td>
+          `;
+        }
+
+        const activate = () => selectCatalogItem(key, item.id);
+        tr.addEventListener('click', activate);
+        tr.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            activate();
+          }
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Vždy přidat volbu pro vlastní název
+    const customTr = document.createElement('tr');
+    customTr.className = `catalog-item-row catalog-custom-row${currentSelectedId === PICKER_CUSTOM_ID ? ' is-selected' : ''}`;
+    customTr.setAttribute('data-catalog-id', PICKER_CUSTOM_ID);
+    customTr.tabIndex = 0;
+    customTr.innerHTML = `<td colspan="3"><strong>+ ${escapeHtml(cfg.customLabel)}…</strong></td>`;
+    const activateCustom = () => selectCatalogItem(key, PICKER_CUSTOM_ID);
+    customTr.addEventListener('click', activateCustom);
+    customTr.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activateCustom();
+      }
+    });
+    tbody.appendChild(customTr);
+  }
+
+  function applyAutoNextDate(key) {
+    const cat = getVetCatalog();
+    if (!cat?.computeNextIsoDate) return;
+    const ps = pickerState[key];
+    if (!ps.item || ps.nextManualOverride) return;
+    const baseId = key === 'vac' ? 'vr-vac-date' : 'vr-dew-date';
+    const targetId = key === 'vac' ? 'vr-vac-next' : 'vr-dew-next';
+    const baseVal = document.getElementById(baseId)?.value || '';
+    if (!isValidIsoDate(baseVal)) return;
+    const nextVal = cat.computeNextIsoDate(baseVal, ps.item);
+    const targetEl = document.getElementById(targetId);
+    if (targetEl && nextVal) targetEl.value = nextVal;
+  }
+
+  function selectCatalogItem(key, id, { keepFocusInTrigger = true, skipAutoFill = false } = {}) {
+    const cfg = PICKER_DOM[key];
+    if (id === PICKER_CUSTOM_ID) {
+      pickerState[key].selectedId = PICKER_CUSTOM_ID;
+      pickerState[key].item = null;
+      syncCustomWrapForKey(key, true);
+      updatePickerTriggerUI(key);
+      closeCatalogPanel(key);
+      if (keepFocusInTrigger) {
+        document.getElementById(cfg.focusOnCustom)?.focus();
+      }
+      return;
+    }
+
+    const items = getCatalogItemsForKey(key);
+    const item = items.find(it => it.id === id) || null;
+    pickerState[key].selectedId = item ? item.id : null;
+    pickerState[key].item = item;
+
+    syncCustomWrapForKey(key, true);
+    updatePickerTriggerUI(key);
+
+    if (item && !skipAutoFill) {
+      if (key === 'vac') {
+        document.getElementById('vr-vac-title').value = item.title;
+        document.getElementById('vr-vac-product').value = item.product;
+        pickerState.vac.nextManualOverride = false;
+        applyAutoNextDate('vac');
+      } else if (key === 'dew') {
+        document.getElementById('vr-dew-product').value = item.product;
+        pickerState.dew.nextManualOverride = false;
+        applyAutoNextDate('dew');
+        const noteEl = document.getElementById('vr-dew-note');
+        if (noteEl && (!noteEl.value.trim() || noteEl.value.trim() === pickerState.dew.lastAutoNote)) {
+          noteEl.value = item.defaultNote || '';
+          pickerState.dew.lastAutoNote = item.defaultNote || '';
+        }
+      } else if (key === 'med') {
+        document.getElementById('vr-med-name').value = item.name;
+        const purposeEl = document.getElementById('vr-med-purpose');
+        const dosageEl = document.getElementById('vr-med-dosage');
+        if (purposeEl) purposeEl.value = item.purpose || '';
+        if (dosageEl) dosageEl.value = item.defaultDosage || '';
+      }
+    }
+
+    closeCatalogPanel(key);
+    if (keepFocusInTrigger) {
+      document.getElementById(cfg.trigger)?.focus();
+    }
+  }
+
+  function resetPickerState(key) {
+    pickerState[key].selectedId = null;
+    pickerState[key].item = null;
+    if (key === 'vac' || key === 'dew') pickerState[key].nextManualOverride = false;
+    if (key === 'dew') pickerState.dew.lastAutoNote = '';
+    updatePickerTriggerUI(key);
+    closeCatalogPanel(key);
+  }
+
+  function splitVaccineBatch(rawProduct) {
+    const str = String(rawProduct || '').trim();
+    const match = str.match(/^(.*?)\s*\(šarže\s+([^)]+)\)\s*$/i);
+    if (!match) return { product: str, batch: '' };
+    return { product: match[1].trim(), batch: match[2].trim() };
+  }
+
   function syncRecordDialogGroups(type) {
+    closeAllCatalogPanels();
     document.querySelectorAll('[data-vr-group]').forEach(group => {
       const match = group.getAttribute('data-vr-group') === type;
       group.hidden = !match;
-      // Disable hidden inputs so native constraint validation ignores them
-      group.querySelectorAll('input, textarea, select').forEach(el => {
+      // Disable hidden inputs/controls so native constraint validation ignores them
+      group.querySelectorAll('input, textarea, select, button').forEach(el => {
         el.disabled = !match;
       });
     });
+    syncCustomWrapForKey('vac', type === 'vaccinations');
+    syncCustomWrapForKey('dew', type === 'dewormings');
+    syncCustomWrapForKey('med', type === 'medications');
+    if (type === 'dewormings') updateDewPickerLabels();
   }
 
   function clearRecordDialogInputs() {
@@ -1607,8 +1961,13 @@
     const p = getActiveProfile();
     const defaultVet = [p.vet?.doctorName, p.vet?.clinicName].filter(Boolean).join(', ');
 
+    resetPickerState('vac');
+    resetPickerState('dew');
+    resetPickerState('med');
+
     document.getElementById('vr-vac-title').value = '';
     document.getElementById('vr-vac-product').value = '';
+    document.getElementById('vr-vac-batch').value = '';
     document.getElementById('vr-vac-date').value = todayStr;
     document.getElementById('vr-vac-next').value = '';
     document.getElementById('vr-vac-vet').value = defaultVet;
@@ -1616,6 +1975,7 @@
 
     document.getElementById('vr-dew-sub-deworming').checked = true;
     document.getElementById('vr-dew-sub-ectoparasites').checked = false;
+    updateDewPickerLabels();
     document.getElementById('vr-dew-product').value = '';
     document.getElementById('vr-dew-date').value = todayStr;
     document.getElementById('vr-dew-next').value = '';
@@ -1636,6 +1996,64 @@
     document.getElementById('vr-vis-sync-weight').checked = true;
     document.getElementById('vr-vis-followup').value = '';
     document.getElementById('vr-vis-note').value = '';
+  }
+
+  function preselectVaccinationInPicker(title, rawProduct, { skipAutoFill = true } = {}) {
+    const { product, batch } = splitVaccineBatch(rawProduct);
+    document.getElementById('vr-vac-batch').value = batch;
+    document.getElementById('vr-vac-title').value = title || '';
+    document.getElementById('vr-vac-product').value = product || '';
+
+    const items = getCatalogItemsForKey('vac');
+    const normProd = normalizeSearchText(product);
+    const match = normProd
+      ? items.find(it => normalizeSearchText(it.product) === normProd)
+      : null;
+
+    if (match) {
+      selectCatalogItem('vac', match.id, { keepFocusInTrigger: false, skipAutoFill });
+      if (!skipAutoFill) {
+        document.getElementById('vr-vac-title').value = match.title;
+        document.getElementById('vr-vac-product').value = match.product;
+        applyAutoNextDate('vac');
+      }
+    } else if (title || product) {
+      selectCatalogItem('vac', PICKER_CUSTOM_ID, { keepFocusInTrigger: false });
+    }
+  }
+
+  function preselectDewormingInPicker(product, subtype, { skipAutoFill = true } = {}) {
+    document.getElementById('vr-dew-sub-deworming').checked = subtype !== 'ectoparasites';
+    document.getElementById('vr-dew-sub-ectoparasites').checked = subtype === 'ectoparasites';
+    updateDewPickerLabels();
+    document.getElementById('vr-dew-product').value = product || '';
+
+    const items = getCatalogItemsForKey('dew');
+    const normProd = normalizeSearchText(product);
+    const match = normProd
+      ? items.find(it => normalizeSearchText(it.product) === normProd)
+      : null;
+
+    if (match) {
+      selectCatalogItem('dew', match.id, { keepFocusInTrigger: false, skipAutoFill });
+      if (!skipAutoFill) applyAutoNextDate('dew');
+    } else if (product) {
+      selectCatalogItem('dew', PICKER_CUSTOM_ID, { keepFocusInTrigger: false });
+    }
+  }
+
+  function preselectMedicationInPicker(name) {
+    document.getElementById('vr-med-name').value = name || '';
+    const items = getCatalogItemsForKey('med');
+    const normName = normalizeSearchText(name);
+    const match = normName
+      ? items.find(it => normalizeSearchText(it.name) === normName)
+      : null;
+    if (match) {
+      selectCatalogItem('med', match.id, { keepFocusInTrigger: false, skipAutoFill: true });
+    } else if (name) {
+      selectCatalogItem('med', PICKER_CUSTOM_ID, { keepFocusInTrigger: false });
+    }
   }
 
   function openRecordDialog(type, existingItem = null, followUpSource = null) {
@@ -1661,27 +2079,26 @@
 
     if (existingItem) {
       if (safeType === 'vaccinations') {
-        document.getElementById('vr-vac-title').value = existingItem.title || '';
-        document.getElementById('vr-vac-product').value = existingItem.product || '';
         document.getElementById('vr-vac-date').value = existingItem.date || '';
         document.getElementById('vr-vac-next').value = existingItem.nextDate || '';
         document.getElementById('vr-vac-vet').value = existingItem.vetName || '';
         document.getElementById('vr-vac-note').value = existingItem.note || '';
+        pickerState.vac.nextManualOverride = true;
+        preselectVaccinationInPicker(existingItem.title, existingItem.product, { skipAutoFill: true });
       } else if (safeType === 'dewormings') {
-        document.getElementById('vr-dew-sub-deworming').checked = existingItem.subtype !== 'ectoparasites';
-        document.getElementById('vr-dew-sub-ectoparasites').checked = existingItem.subtype === 'ectoparasites';
-        document.getElementById('vr-dew-product').value = existingItem.product || '';
         document.getElementById('vr-dew-date').value = existingItem.date || '';
         document.getElementById('vr-dew-next').value = existingItem.nextDate || '';
         document.getElementById('vr-dew-note').value = existingItem.note || '';
+        pickerState.dew.nextManualOverride = true;
+        preselectDewormingInPicker(existingItem.product, existingItem.subtype, { skipAutoFill: true });
       } else if (safeType === 'medications') {
-        document.getElementById('vr-med-name').value = existingItem.name || '';
         document.getElementById('vr-med-purpose').value = existingItem.purpose || '';
         document.getElementById('vr-med-dosage').value = existingItem.dosage || '';
         document.getElementById('vr-med-start').value = existingItem.startDate || '';
         document.getElementById('vr-med-end').value = existingItem.endDate || '';
         document.getElementById('vr-med-active').checked = Boolean(existingItem.active);
         document.getElementById('vr-med-note').value = existingItem.note || '';
+        preselectMedicationInPicker(existingItem.name);
       } else if (safeType === 'vetVisits') {
         document.getElementById('vr-vis-title').value = existingItem.title || '';
         document.getElementById('vr-vis-date').value = existingItem.date || '';
@@ -1704,16 +2121,14 @@
     const orig = list.find(r => r.id === deadline.recordId);
     openRecordDialog(deadline.recordType, null, { type: deadline.recordType, id: deadline.recordId });
 
-    // Předvyplnit název / přípravek z původního záznamu
+    // Předvyplnit název / přípravek z původního záznamu + automaticky vypočítat příští termín
     if (orig) {
       if (deadline.recordType === 'vaccinations') {
-        document.getElementById('vr-vac-title').value = orig.title || '';
-        document.getElementById('vr-vac-product').value = orig.product || '';
         document.getElementById('vr-vac-vet').value = orig.vetName || document.getElementById('vr-vac-vet').value;
+        preselectVaccinationInPicker(orig.title, orig.product, { skipAutoFill: false });
+        document.getElementById('vr-vac-batch').value = '';
       } else if (deadline.recordType === 'dewormings') {
-        document.getElementById('vr-dew-sub-deworming').checked = orig.subtype !== 'ectoparasites';
-        document.getElementById('vr-dew-sub-ectoparasites').checked = orig.subtype === 'ectoparasites';
-        document.getElementById('vr-dew-product').value = orig.product || '';
+        preselectDewormingInPicker(orig.product, orig.subtype, { skipAutoFill: false });
       } else if (deadline.recordType === 'vetVisits') {
         document.getElementById('vr-vis-title').value = orig.title || '';
         document.getElementById('vr-vis-vet').value = orig.vetName || document.getElementById('vr-vis-vet').value;
@@ -1739,10 +2154,22 @@
     let weightToSync = null;
 
     if (type === 'vaccinations') {
+      const vacTitle = document.getElementById('vr-vac-title').value.trim();
+      let vacProduct = document.getElementById('vr-vac-product').value.trim();
+      const vacBatch = document.getElementById('vr-vac-batch').value.trim();
+      if (!vacTitle) {
+        if (document.getElementById('vr-vac-panel')?.hidden) toggleCatalogPanel('vac');
+        document.getElementById('vr-vac-trigger')?.focus();
+        notifyToast('Vyberte vakcínu z tabulky nebo zvolte vlastní zadání.');
+        return;
+      }
+      if (vacBatch && !vacProduct.toLowerCase().includes(vacBatch.toLowerCase())) {
+        vacProduct = vacProduct ? `${vacProduct} (šarže ${vacBatch})` : `šarže ${vacBatch}`;
+      }
       newRec = sanitizeVaccination({
         id: existingId || generateId('vac'),
-        title: document.getElementById('vr-vac-title').value,
-        product: document.getElementById('vr-vac-product').value,
+        title: vacTitle,
+        product: vacProduct,
         date: document.getElementById('vr-vac-date').value,
         nextDate: document.getElementById('vr-vac-next').value,
         vetName: document.getElementById('vr-vac-vet').value,
@@ -1753,10 +2180,17 @@
         return;
       }
     } else if (type === 'dewormings') {
+      const dewProduct = document.getElementById('vr-dew-product').value.trim();
+      if (!dewProduct) {
+        if (document.getElementById('vr-dew-panel')?.hidden) toggleCatalogPanel('dew');
+        document.getElementById('vr-dew-trigger')?.focus();
+        notifyToast('Vyberte přípravek z tabulky nebo zvolte vlastní zadání.');
+        return;
+      }
       newRec = sanitizeDeworming({
         id: existingId || generateId('dew'),
         subtype: document.getElementById('vr-dew-sub-ectoparasites').checked ? 'ectoparasites' : 'deworming',
-        product: document.getElementById('vr-dew-product').value,
+        product: dewProduct,
         date: document.getElementById('vr-dew-date').value,
         nextDate: document.getElementById('vr-dew-next').value,
         note: document.getElementById('vr-dew-note').value
@@ -1766,9 +2200,16 @@
         return;
       }
     } else if (type === 'medications') {
+      const medName = document.getElementById('vr-med-name').value.trim();
+      if (!medName) {
+        if (document.getElementById('vr-med-panel')?.hidden) toggleCatalogPanel('med');
+        document.getElementById('vr-med-trigger')?.focus();
+        notifyToast('Vyberte lék z tabulky nebo zvolte vlastní zadání.');
+        return;
+      }
       newRec = sanitizeMedication({
         id: existingId || generateId('med'),
-        name: document.getElementById('vr-med-name').value,
+        name: medName,
         purpose: document.getElementById('vr-med-purpose').value,
         dosage: document.getElementById('vr-med-dosage').value,
         startDate: document.getElementById('vr-med-start').value,
@@ -1840,6 +2281,7 @@
       }
     }
 
+    closeAllCatalogPanels();
     document.getElementById('dialog-vet-record').close();
     notifyToast((existingId ? 'Záznam upraven.' : 'Záznam uložen.') + weightSyncMsg);
   }
@@ -1964,6 +2406,17 @@
   function setupDialogFallbacks() {
     const allDialogs = document.querySelectorAll('dialog.vet-dialog');
     allDialogs.forEach(dlg => {
+      if (dlg.id === 'dialog-vet-record') {
+        dlg.addEventListener('cancel', e => {
+          const openKey = getOpenCatalogPanelKey();
+          if (openKey) {
+            e.preventDefault();
+            closeCatalogPanel(openKey);
+            document.getElementById(PICKER_DOM[openKey].trigger)?.focus();
+          }
+        });
+      }
+
       dlg.addEventListener('close', () => {
         if (dlg.id === 'dialog-vet-confirm') {
           const val = dlg.returnValue;
@@ -1974,6 +2427,7 @@
         } else {
           dlg.returnValue = '';
           if (dlg.id === 'dialog-vet-record') {
+            closeAllCatalogPanels();
             state.editingRecord = null;
             state.followUpSource = null;
           }
@@ -1997,6 +2451,92 @@
         });
       });
     }
+  }
+
+  function bindCatalogPickerEvents() {
+    ['vac', 'dew', 'med'].forEach(key => {
+      const cfg = PICKER_DOM[key];
+      const triggerEl = document.getElementById(cfg.trigger);
+      const searchEl = document.getElementById(cfg.search);
+      const panelEl = document.getElementById(cfg.panel);
+
+      triggerEl?.addEventListener('click', () => toggleCatalogPanel(key));
+
+      searchEl?.addEventListener('input', e => {
+        renderCatalogTable(key, e.target.value);
+      });
+
+      searchEl?.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const firstRow = panelEl?.querySelector('.catalog-item-row');
+          firstRow?.focus();
+        }
+      });
+
+      panelEl?.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          closeCatalogPanel(key);
+          triggerEl?.focus();
+        }
+      });
+    });
+
+    // Přepínání Odčervení <-> Klíšťata a blechy přepne tabulku přípravků
+    ['vr-dew-sub-deworming', 'vr-dew-sub-ectoparasites'].forEach(radioId => {
+      document.getElementById(radioId)?.addEventListener('change', () => {
+        updateDewPickerLabels();
+        const noteEl = document.getElementById('vr-dew-note');
+        if (noteEl && noteEl.value.trim() === pickerState.dew.lastAutoNote) {
+          noteEl.value = '';
+        }
+        document.getElementById('vr-dew-product').value = '';
+        document.getElementById('vr-dew-next').value = '';
+        const panelWasOpen = !document.getElementById('vr-dew-panel')?.hidden;
+        resetPickerState('dew');
+        syncCustomWrapForKey('dew', true);
+        if (panelWasOpen) toggleCatalogPanel('dew');
+      });
+    });
+
+    // Změna data aplikace přepočítá doporučený další termín (pokud ho uživatel ručně nezměnil)
+    document.getElementById('vr-vac-date')?.addEventListener('change', () => applyAutoNextDate('vac'));
+    document.getElementById('vr-dew-date')?.addEventListener('change', () => applyAutoNextDate('dew'));
+    document.getElementById('vr-vac-next')?.addEventListener('input', () => { pickerState.vac.nextManualOverride = true; });
+    document.getElementById('vr-dew-next')?.addEventListener('input', () => { pickerState.dew.nextManualOverride = true; });
+
+    // Rychlé intervalové chipy (+3 týdny, +1 rok, +3 měsíce...)
+    document.querySelectorAll('[data-date-offset-target]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cat = getVetCatalog();
+        if (!cat?.computeNextIsoDate) return;
+        const targetId = btn.getAttribute('data-date-offset-target');
+        const baseId = btn.getAttribute('data-date-base');
+        const baseVal = document.getElementById(baseId)?.value || getEngine()?.getTodayLocalDate?.() || '';
+        const nextDays = parseInt(btn.getAttribute('data-offset-days') || '0', 10) || 0;
+        const nextMonths = parseInt(btn.getAttribute('data-offset-months') || '0', 10) || 0;
+        const computed = cat.computeNextIsoDate(baseVal, { nextDays, nextMonths });
+        const targetEl = document.getElementById(targetId);
+        if (targetEl && computed) {
+          targetEl.value = computed;
+          if (targetId === 'vr-vac-next') pickerState.vac.nextManualOverride = true;
+          if (targetId === 'vr-dew-next') pickerState.dew.nextManualOverride = true;
+        }
+      });
+    });
+
+    // Rychlé chipy dávkování u léků
+    document.querySelectorAll('[data-dosage-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const dosageEl = document.getElementById('vr-med-dosage');
+        if (dosageEl) {
+          dosageEl.value = btn.getAttribute('data-dosage-preset') || '';
+          dosageEl.focus();
+        }
+      });
+    });
   }
 
   function bindEvents() {
@@ -2047,6 +2587,7 @@
     });
     document.getElementById('input-import-backup')?.addEventListener('change', handleImportBackupFile);
 
+    bindCatalogPickerEvents();
     setupDialogFallbacks();
   }
 
