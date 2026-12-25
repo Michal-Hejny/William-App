@@ -11,6 +11,13 @@
 
   const Catalog = window.WilliamCatalog;
   const Engine = window.WilliamEngine;
+  const VetKarta = window.WilliamVetKarta;
+
+  const TABS = [
+    { btnId: 'tab-btn-bowl', panelId: 'bowl-tab' },
+    { btnId: 'tab-btn-weight', panelId: 'weight-tab' },
+    { btnId: 'tab-btn-vet', panelId: 'vet-tab' }
+  ];
 
   const DEFAULT_WEIGHINGS = [
     { id: 'init-1', date: '2026-11-05', weight: 2.00, note: 'Vážení u veterináře (začátek listopadu)' },
@@ -26,6 +33,23 @@
 
   let storagePersistent = false;
   let toastTimer = null;
+  let vetKartaReady = false;
+
+  function getActiveDogProfile() {
+    if (VetKarta && typeof VetKarta.getActiveProfile === 'function') {
+      return VetKarta.getActiveProfile();
+    }
+    return {
+      name: 'William I. Magic Heart von Diamond',
+      breed: 'Jezevčík krátkosrstý trpasličí / králičí',
+      birthDate: Engine.BIRTH_DATE_STR
+    };
+  }
+
+  function getActiveBirthDate() {
+    const profile = getActiveDogProfile();
+    return (profile && profile.birthDate) ? profile.birthDate : Engine.BIRTH_DATE_STR;
+  }
 
   let appState = {
     baseBrandFilter: 'all',
@@ -112,9 +136,10 @@
 
   function sanitizeWeighingList(list) {
     if (!Array.isArray(list)) return [];
+    const birthDate = getActiveBirthDate();
     return list
       .filter(w => w && typeof w.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w.date) &&
-        Engine.diffCalendarDays(Engine.BIRTH_DATE_STR, w.date) >= 0 &&
+        Engine.diffCalendarDays(birthDate, w.date) >= 0 &&
         typeof w.weight === 'number' && !Number.isNaN(w.weight) &&
         w.weight >= MIN_WEIGHT_KG && w.weight <= MAX_WEIGHT_KG)
       .map((w, i) => ({
@@ -508,22 +533,32 @@
     btn.setAttribute('aria-pressed', String(isActive));
   }
 
-  function updateUI() {
+  function updateUI(skipVetRender = false) {
+    const profile = getActiveDogProfile();
+    const birthDate = profile.birthDate || Engine.BIRTH_DATE_STR;
     const todayStr = Engine.getTodayLocalDate();
-    const ageWeeks = Engine.getAgeInWeeks(todayStr);
-    const projectedKg = Engine.getProjectedWeight(todayStr, appState.weighings);
+    const ageWeeks = Engine.getAgeInWeeks(todayStr, birthDate);
+    const projectedKg = Engine.getProjectedWeight(todayStr, appState.weighings, birthDate);
     const dailyKcal = Engine.calculateDailyKcalTarget(
       todayStr,
       appState.weighings,
       appState.bcsOffset,
-      appState.boost15
+      appState.boost15,
+      birthDate
     );
     const isBreakfast = appState.mealType === 'bf';
     const mealShare = isBreakfast ? 0.60 : 0.40;
     const mealTargetKcal = dailyKcal * mealShare;
 
-    // 1. Hlavička
-    document.getElementById('status-age').textContent = Engine.formatAgeCzech(todayStr);
+    // 1. Hlavička (dynamicky napojená na aktivní profil psa)
+    const headerNameEl = document.getElementById('dog-header-name');
+    const headerMetaEl = document.getElementById('dog-header-meta');
+    if (headerNameEl) headerNameEl.textContent = profile.name;
+    if (headerMetaEl) {
+      const birthFormatted = VetKarta?.formatDateCzech ? VetKarta.formatDateCzech(birthDate) : birthDate;
+      headerMetaEl.textContent = [profile.breed, `nar. ${birthFormatted}`].filter(Boolean).join(' · ');
+    }
+    document.getElementById('status-age').textContent = Engine.formatAgeCzech(todayStr, birthDate);
     document.getElementById('status-weight').textContent = `${projectedKg.toFixed(2).replace('.', ',')} kg`;
     document.getElementById('status-kcal').textContent = `${Math.round(dailyKcal)} kcal`;
 
@@ -660,10 +695,10 @@
     setChoiceButtonState(document.getElementById('btn-bcs-ideal'), appState.bcsOffset === 0);
     setChoiceButtonState(document.getElementById('btn-bcs-heavy'), appState.bcsOffset === -0.10);
 
-    const { stagnated } = Engine.analyzeGrowthTrend(appState.weighings);
+    const { stagnated } = Engine.analyzeGrowthTrend(appState.weighings, birthDate);
     document.getElementById('stagnation-alert').style.display = stagnated ? 'flex' : 'none';
 
-    const waltham = Engine.checkWalthamRapidGain(appState.weighings);
+    const waltham = Engine.checkWalthamRapidGain(appState.weighings, birthDate);
     const walthamBox = document.getElementById('waltham-alert');
     if (waltham.warning) {
       walthamBox.style.display = 'flex';
@@ -674,34 +709,41 @@
 
     renderHistoryList();
     renderGrowthChart(appState.weighings);
+
+    // Překreslit VetKarta profil & tiskovou kartu (aktuální váha, věk)
+    if (!skipVetRender && vetKartaReady && VetKarta && typeof VetKarta.renderAll === 'function') {
+      VetKarta.renderAll();
+    }
   }
 
   /* ==========================================================================
    * 5. OVLÁDÁNÍ ZÁLOŽEK, VÁŽENÍ, GRAFU A SDÍLENÍ
    * ========================================================================== */
   function switchTab(tabId, moveFocus = false) {
-    const isBowl = tabId === 'bowl-tab';
-    const btnBowl = document.getElementById('tab-btn-bowl');
-    const btnWeight = document.getElementById('tab-btn-weight');
-    const panelBowl = document.getElementById('bowl-tab');
-    const panelWeight = document.getElementById('weight-tab');
+    let activeBtn = null;
+    TABS.forEach(({ btnId, panelId }) => {
+      const isSelected = panelId === tabId;
+      const btn = document.getElementById(btnId);
+      const panel = document.getElementById(panelId);
+      if (btn) {
+        btn.classList.toggle('active', isSelected);
+        btn.setAttribute('aria-selected', String(isSelected));
+        btn.tabIndex = isSelected ? 0 : -1;
+        if (isSelected) activeBtn = btn;
+      }
+      if (panel) {
+        panel.classList.toggle('active', isSelected);
+        panel.hidden = !isSelected;
+      }
+    });
 
-    btnBowl.classList.toggle('active', isBowl);
-    btnBowl.setAttribute('aria-selected', String(isBowl));
-    btnBowl.tabIndex = isBowl ? 0 : -1;
-
-    btnWeight.classList.toggle('active', !isBowl);
-    btnWeight.setAttribute('aria-selected', String(!isBowl));
-    btnWeight.tabIndex = !isBowl ? 0 : -1;
-
-    panelBowl.classList.toggle('active', isBowl);
-    panelBowl.hidden = !isBowl;
-
-    panelWeight.classList.toggle('active', !isBowl);
-    panelWeight.hidden = isBowl;
-
-    if (moveFocus) {
-      (isBowl ? btnBowl : btnWeight).focus();
+    if (activeBtn) {
+      if (typeof activeBtn.scrollIntoView === 'function') {
+        activeBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      if (moveFocus) {
+        activeBtn.focus();
+      }
     }
   }
 
@@ -712,39 +754,28 @@
     updateUI();
   }
 
-  function addWeighingRecord(event) {
-    if (event) event.preventDefault();
-    const dateInput = document.getElementById('input-weigh-date').value;
-    const rawWeightStr = document.getElementById('input-weigh-kg').value.replace(',', '.');
-    const weightInput = parseFloat(rawWeightStr);
-    const noteInput = document.getElementById('input-weigh-note').value.trim();
-
+  function upsertWeighingData(dateInput, weightInput, noteInput) {
+    const birthDate = getActiveBirthDate();
     if (!dateInput || !/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
-      showToast('Vyberte platné datum vážení.');
-      return;
+      return { ok: false, reason: 'Vyberte platné datum vážení.' };
     }
-
-    if (Engine.diffCalendarDays(Engine.BIRTH_DATE_STR, dateInput) < 0) {
-      showToast('Datum vážení nemůže být před narozením (31. 8. 2026).');
-      return;
+    if (Engine.diffCalendarDays(birthDate, dateInput) < 0) {
+      const formattedBirth = VetKarta?.formatDateCzech ? VetKarta.formatDateCzech(birthDate) : birthDate;
+      return { ok: false, reason: `Datum vážení nemůže být před narozením (${formattedBirth}).` };
     }
-
     const todayStr = Engine.getTodayLocalDate();
     if (Engine.diffCalendarDays(todayStr, dateInput) > 1) {
-      showToast('Nelze zadat vážení do budoucnosti.');
-      return;
+      return { ok: false, reason: 'Nelze zadat vážení do budoucnosti.' };
     }
-
     if (Number.isNaN(weightInput) || weightInput < MIN_WEIGHT_KG || weightInput > MAX_WEIGHT_KG) {
-      showToast('Zadejte hmotnost v rozmezí 0,40 až 15,00 kg.');
-      return;
+      return { ok: false, reason: 'Zadejte hmotnost v rozmezí 0,40 až 15,00 kg.' };
     }
 
     const newRecord = {
       id: 'w-' + Date.now(),
       date: dateInput,
       weight: parseFloat(weightInput.toFixed(2)),
-      note: noteInput || `Vážení (${Math.round(Engine.getAgeInWeeks(dateInput))}. týden)`
+      note: (noteInput || '').trim().slice(0, 140) || `Vážení (${Math.round(Engine.getAgeInWeeks(dateInput, birthDate))}. týden)`
     };
 
     const existingIndex = appState.weighings.findIndex(w => w.date === dateInput);
@@ -757,10 +788,25 @@
     appState.weighings.sort((a, b) => a.date.localeCompare(b.date));
     const saved = saveStateToLocalStorage();
     updateUI();
+    return { ok: true, saved };
+  }
+
+  function addWeighingRecord(event) {
+    if (event) event.preventDefault();
+    const dateInput = document.getElementById('input-weigh-date').value;
+    const rawWeightStr = document.getElementById('input-weigh-kg').value.replace(',', '.');
+    const weightInput = parseFloat(rawWeightStr);
+    const noteInput = document.getElementById('input-weigh-note').value.trim();
+
+    const result = upsertWeighingData(dateInput, weightInput, noteInput);
+    if (!result.ok) {
+      showToast(result.reason);
+      return;
+    }
 
     document.getElementById('input-weigh-kg').value = '';
     document.getElementById('input-weigh-note').value = '';
-    showToast(saved ? 'Vážení uloženo.' : 'Vážení uloženo pouze pro tuto relaci.');
+    showToast(result.saved ? 'Vážení uloženo.' : 'Vážení uloženo pouze pro tuto relaci.');
   }
 
   function deleteWeighingRecord(id) {
@@ -775,6 +821,7 @@
   }
 
   function renderHistoryList() {
+    const birthDate = getActiveBirthDate();
     const listEl = document.getElementById('history-list');
     listEl.innerHTML = '';
     const sorted = [...appState.weighings].sort((a, b) => b.date.localeCompare(a.date));
@@ -788,7 +835,7 @@
 
       const dateEl = document.createElement('div');
       dateEl.className = 'history-date';
-      dateEl.textContent = `${w.date} · ${Engine.formatAgeCzech(w.date)}`;
+      dateEl.textContent = `${w.date} · ${Engine.formatAgeCzech(w.date, birthDate)}`;
 
       const noteDiv = document.createElement('div');
       noteDiv.className = 'history-note';
@@ -821,8 +868,9 @@
   }
 
   function renderGrowthChart(weighings) {
+    const birthDate = getActiveBirthDate();
     const svg = document.getElementById('growth-svg');
-    const adultKg = Engine.estimateAdultWeight(weighings);
+    const adultKg = Engine.estimateAdultWeight(weighings, birthDate);
     document.getElementById('chart-adult-kg').textContent = `~${adultKg.toFixed(2).replace('.', ',')} kg`;
 
     const svgWidth = 380;
@@ -864,7 +912,7 @@
     // Projekční křivka FEDIAF 2025
     let curvePath = '';
     for (let w = minW; w <= maxW; w += 0.5) {
-      const projKg = Engine.getProjectedWeightAtWeeks(w, weighings);
+      const projKg = Engine.getProjectedWeightAtWeeks(w, weighings, birthDate);
       const x = getX(w);
       const y = getY(projKg);
       curvePath += (w === minW ? `M ${x.toFixed(2)} ${y.toFixed(2)}` : ` L ${x.toFixed(2)} ${y.toFixed(2)}`);
@@ -876,7 +924,7 @@
     let measuredPath = '';
     let hasMoved = false;
     sorted.forEach(wObj => {
-      const wAge = Engine.getAgeInWeeks(wObj.date);
+      const wAge = Engine.getAgeInWeeks(wObj.date, birthDate);
       if (wAge >= minW && wAge <= maxW) {
         const x = getX(wAge);
         const y = getY(wObj.weight);
@@ -889,7 +937,7 @@
     }
 
     sorted.forEach(wObj => {
-      const wAge = Engine.getAgeInWeeks(wObj.date);
+      const wAge = Engine.getAgeInWeeks(wObj.date, birthDate);
       if (wAge >= minW && wAge <= maxW) {
         const x = getX(wAge);
         const y = getY(wObj.weight);
@@ -899,9 +947,9 @@
 
     // Dnešní bod
     const todayStr = Engine.getTodayLocalDate();
-    const todayAge = Engine.getAgeInWeeks(todayStr);
+    const todayAge = Engine.getAgeInWeeks(todayStr, birthDate);
     if (todayAge >= minW && todayAge <= maxW) {
-      const todayKg = Engine.getProjectedWeight(todayStr, weighings);
+      const todayKg = Engine.getProjectedWeight(todayStr, weighings, birthDate);
       const xToday = getX(todayAge);
       const yToday = getY(todayKg);
       svgInner += `<line x1="${xToday.toFixed(2)}" y1="${padding.top}" x2="${xToday.toFixed(2)}" y2="${padding.top + chartH}" stroke="var(--ink-faint)" stroke-width="1" stroke-dasharray="2,2"/>`;
@@ -1031,12 +1079,21 @@
     });
     document.getElementById('tab-btn-bowl').addEventListener('click', () => switchTab('bowl-tab'));
     document.getElementById('tab-btn-weight').addEventListener('click', () => switchTab('weight-tab'));
+    document.getElementById('tab-btn-vet')?.addEventListener('click', () => switchTab('vet-tab'));
 
     document.querySelector('.nav-tabs').addEventListener('keydown', e => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const currentIdx = TABS.findIndex(({ panelId }) => document.getElementById(panelId)?.classList.contains('active'));
+      if (currentIdx < 0) return;
+
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % TABS.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + TABS.length) % TABS.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = TABS.length - 1;
+
+      if (nextIdx >= 0) {
         e.preventDefault();
-        const nextTab = document.getElementById('bowl-tab').classList.contains('active') ? 'weight-tab' : 'bowl-tab';
-        switchTab(nextTab, true);
+        switchTab(TABS[nextIdx].panelId, true);
       }
     });
 
@@ -1126,6 +1183,84 @@
     document.getElementById('btn-share-partner').addEventListener('click', shareWeighingsWithPartner);
   }
 
+  function registerAppBridge() {
+    window.WilliamApp = {
+      showToast,
+      switchTab,
+      getWeightSummary() {
+        const birthDate = getActiveBirthDate();
+        const todayStr = Engine.getTodayLocalDate();
+        const sorted = [...appState.weighings].sort((a, b) => a.date.localeCompare(b.date));
+        return {
+          projectedKg: Engine.getProjectedWeight(todayStr, appState.weighings, birthDate),
+          latestWeighing: sorted.length > 0 ? { ...sorted[sorted.length - 1] } : null,
+          birthDate
+        };
+      },
+      upsertWeighing(dateStr, weightKg, note) {
+        return upsertWeighingData(dateStr, weightKg, note);
+      },
+      onProfileChanged() {
+        const dateEl = document.getElementById('input-weigh-date');
+        if (dateEl) dateEl.min = getActiveBirthDate();
+        updateUI(true);
+      },
+      getNutritionAndWeighingsBackup() {
+        return {
+          baseBrandFilter: appState.baseBrandFilter,
+          topperBrandFilter: appState.topperBrandFilter,
+          selectedBase: appState.selectedBase,
+          selectedTopper: appState.selectedTopper,
+          topperMode: appState.topperMode,
+          mealType: appState.mealType,
+          bcsOffset: appState.bcsOffset,
+          boost15: appState.boost15,
+          enabledSupplements: { ...appState.enabledSupplements },
+          weighings: appState.weighings.map(w => ({ ...w }))
+        };
+      },
+      restoreNutritionAndWeighingsBackup(data) {
+        if (!data || typeof data !== 'object') return;
+        if (data.baseBrandFilter === 'all' || Catalog.FOOD_BRANDS[data.baseBrandFilter]) {
+          appState.baseBrandFilter = data.baseBrandFilter;
+        }
+        if (data.topperBrandFilter === 'all' || Catalog.FOOD_BRANDS[data.topperBrandFilter]) {
+          appState.topperBrandFilter = data.topperBrandFilter;
+        }
+        if (typeof data.selectedBase === 'string') {
+          appState.selectedBase = Catalog.resolveBaseFoodId(data.selectedBase);
+        }
+        if (typeof data.selectedTopper === 'string') {
+          appState.selectedTopper = Catalog.resolveTopperId(data.selectedTopper);
+        }
+        if (['none', 'half', 'full'].includes(data.topperMode)) {
+          appState.topperMode = appState.selectedTopper === 'none' ? 'none' : data.topperMode;
+        }
+        if (data.mealType === 'bf' || data.mealType === 'dn') {
+          appState.mealType = data.mealType;
+        }
+        if ([-0.10, 0, 0.10].includes(data.bcsOffset)) {
+          appState.bcsOffset = data.bcsOffset;
+        }
+        if (typeof data.boost15 === 'boolean') {
+          appState.boost15 = data.boost15;
+        }
+        if (data.enabledSupplements && typeof data.enabledSupplements === 'object') {
+          appState.enabledSupplements = { ...data.enabledSupplements };
+        }
+        if (Array.isArray(data.weighings)) {
+          const sanitized = sanitizeWeighingList(data.weighings);
+          if (sanitized.length > 0) appState.weighings = sanitized;
+        }
+        saveStateToLocalStorage();
+        renderBrandControls();
+        populateBaseFoodSelect();
+        populateTopperSelect();
+        updateUI();
+      }
+    };
+  }
+
   function initApp() {
     loadStateFromLocalStorage();
     renderBrandControls();
@@ -1134,14 +1269,21 @@
 
     const dateEl = document.getElementById('input-weigh-date');
     const todayStr = Engine.getTodayLocalDate();
-    dateEl.min = Engine.BIRTH_DATE_STR;
+    dateEl.min = getActiveBirthDate();
     dateEl.max = todayStr;
     dateEl.value = todayStr;
 
     document.getElementById('storage-warning').style.display = storagePersistent ? 'none' : 'flex';
 
+    registerAppBridge();
     bindEvents();
     checkPartnerUrlImport();
+
+    if (VetKarta && typeof VetKarta.init === 'function') {
+      VetKarta.init();
+      vetKartaReady = true;
+    }
+
     updateUI();
   }
 

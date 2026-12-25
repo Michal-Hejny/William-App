@@ -109,6 +109,7 @@ body {
 button,
 select,
 input,
+textarea,
 summary {
   font-family: inherit;
   touch-action: manipulation;
@@ -196,23 +197,37 @@ h1 {
   width: 100%;
 }
 
-/* Navigation Segmented Control */
+/* Navigation Segmented Control (3 tabs, single-row scrollable on narrow screens) */
 .nav-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: var(--surface-muted);
   padding: 3px;
   border-radius: var(--radius-sm);
   flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.nav-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tab-btn {
-  padding: 8px 14px;
+  position: relative;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
   border: none;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--ink-muted);
-  font-size: 0.86rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
@@ -223,10 +238,35 @@ h1 {
   color: var(--ink);
 }
 
+.tab-btn[aria-selected="true"],
 .tab-btn.active {
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-seg);
+}
+
+.tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px 0;
+  border-block-end: 2px solid var(--accent);
+  border-radius: 2px;
+}
+
+.tab-alert-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn-dot);
+  flex-shrink: 0;
+}
+
+.tab-alert-dot.danger {
+  background: var(--danger-dot);
+}
+
+.tab-alert-dot[hidden] {
+  display: none;
 }
 
 /* Minimalist Dark Mode Toggle Button */
@@ -425,7 +465,9 @@ label {
 select,
 input[type="date"],
 input[type="number"],
-input[type="text"] {
+input[type="text"],
+input[type="tel"],
+textarea {
   width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
@@ -440,6 +482,11 @@ input[type="text"] {
   appearance: none;
 }
 
+textarea {
+  resize: vertical;
+  min-height: 68px;
+}
+
 select {
   background-image: var(--select-chevron);
   background-repeat: no-repeat;
@@ -449,12 +496,14 @@ select {
 }
 
 select:hover,
-input:hover {
+input:hover,
+textarea:hover {
   border-color: var(--ink-faint);
 }
 
 select:focus,
-input:focus {
+input:focus,
+textarea:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--focus-ring);
@@ -1267,7 +1316,12 @@ details.methodology[open] .chevron-icon {
 
   .nav-tabs {
     flex: none;
-    min-width: 260px;
+    min-width: 340px;
+  }
+
+  .tab-btn {
+    padding: 8px 14px;
+    font-size: 0.86rem;
   }
 
   .details-content {
@@ -1296,9 +1350,982 @@ details.methodology[open] .chevron-icon {
     gap: 22px;
   }
 
+  .workspace-grid-vet {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    gap: 22px;
+  }
+
   .sticky-panel {
     position: sticky;
     top: 24px;
+  }
+}
+
+/* ==========================================================================
+ * VETKARTA COMPONENTS (100% OFFLINE HEALTH RECORD & PROFILE)
+ * ========================================================================== */
+.status-banner.neutral {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--ink-secondary);
+}
+
+.status-banner.neutral .status-dot {
+  background: var(--ink-faint);
+}
+
+.btn-compact {
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  min-height: 32px;
+}
+
+.btn-full {
+  width: 100%;
+  justify-content: center;
+  min-height: 38px;
+}
+
+.btn-danger {
+  background: var(--danger-dot);
+  color: #ffffff;
+  border: 1px solid var(--danger-dot);
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: opacity 0.15s ease;
+}
+
+.btn-danger:hover {
+  opacity: 0.9;
+}
+
+.btn-icon {
+  background: var(--surface);
+  color: var(--ink-muted);
+  border: 1px solid var(--border);
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-icon:hover {
+  color: var(--ink);
+  background: var(--surface-subtle);
+  border-color: var(--border-strong);
+}
+
+.btn-icon-danger:hover {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+
+/* Status pills */
+.record-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pill-ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  border: 1px solid var(--ok-border);
+}
+
+.pill-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1px solid var(--warn-border);
+}
+
+.pill-danger {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-border);
+}
+
+.pill-neutral {
+  background: var(--surface-muted);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border);
+}
+
+/* Active meds strip */
+.active-meds-strip:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+}
+
+.active-meds-label {
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+
+.active-meds-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.active-med-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.active-med-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.active-med-info strong {
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.active-med-info span {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+/* Deadlines list */
+.deadlines-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deadline-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.deadline-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.deadline-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.deadline-title {
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.deadline-meta {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.deadline-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Record category subtabs */
+.vet-subtabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--surface-muted);
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  gap: 2px;
+}
+
+.vet-subtabs::-webkit-scrollbar {
+  display: none;
+}
+
+.vet-subtab-btn {
+  flex: 1 0 auto;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-muted);
+  padding: 7px 10px;
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.vet-subtab-btn:hover {
+  color: var(--ink);
+}
+
+.vet-subtab-btn.active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-seg);
+}
+
+.subtab-count {
+  font-size: 0.69rem;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.vet-subtab-btn.active .subtab-count {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Record list */
+.record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.record-card {
+  padding: 12px 13px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.record-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.record-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.record-title {
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.record-meta {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.record-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.record-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.record-note {
+  font-size: 0.79rem;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  white-space: pre-line;
+}
+
+/* Profile card */
+.profile-switcher-wrap:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-identity-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.profile-name {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.profile-breed {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.kv-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.kv-item-full {
+  grid-column: 1 / -1;
+}
+
+.kv-item dt {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.kv-item dd {
+  font-size: 0.84rem;
+  font-weight: 550;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.id-codes-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.id-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.id-code-row.is-empty {
+  border-style: dashed;
+}
+
+.id-code-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.id-code-label {
+  font-size: 0.69rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.id-code-value {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.id-code-sub {
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+}
+
+.id-code-placeholder {
+  font-size: 0.77rem;
+  color: var(--ink-faint);
+}
+
+/* Contacts */
+.contacts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.contacts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.contacts-subhead {
+  font-size: 0.71rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  margin-top: 4px;
+}
+
+.contact-card-item {
+  padding: 11px 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.contact-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.contact-role-tag {
+  font-size: 0.69rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.contact-name {
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.contact-detail {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+  white-space: pre-line;
+}
+
+.contact-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 0.79rem;
+  font-weight: 650;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-call:hover {
+  border-color: var(--accent);
+}
+
+/* Care notes */
+.care-notes-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.care-note-block {
+  padding: 10px 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.care-note-block.is-alert {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+
+.care-note-label {
+  font-size: 0.7rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  margin-bottom: 3px;
+}
+
+.care-note-block.is-alert .care-note-label {
+  color: var(--warn-text);
+}
+
+.care-note-text {
+  font-size: 0.83rem;
+  color: var(--ink);
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+/* Empty states & backup actions */
+.empty-state {
+  padding: 18px 14px;
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.empty-state-compact {
+  padding: 10px 12px;
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.backup-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Native <dialog> Modals (never set display on closed dialog!) */
+dialog.vet-dialog {
+  margin: auto;
+  padding: 0;
+  width: min(94vw, 540px);
+  max-height: min(88dvh, 760px);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+dialog.vet-dialog-sm {
+  width: min(92vw, 400px);
+}
+
+dialog.vet-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.vet-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.vet-dialog::backdrop {
+  background: rgba(13, 17, 16, 0.52);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88dvh, 760px);
+  min-height: 0;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.dialog-title {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.dialog-close-btn {
+  background: transparent;
+  color: var(--ink-muted);
+  border: 1px solid transparent;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.dialog-close-btn:hover {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.dialog-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+  flex-shrink: 0;
+}
+
+.dialog-section-divider {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.dialog-section-divider.first {
+  padding-top: 0;
+  border-top: none;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.vr-group:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.inline-fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.inline-fieldset legend {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  margin-bottom: 5px;
+}
+
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+}
+
+.radio-option,
+.checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ink);
+  margin: 0;
+  cursor: pointer;
+}
+
+.radio-option input,
+.checkbox-row input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.confirm-text {
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+/* Mobile tweaks for VetKarta & 3-tab header */
+@media (max-width: 480px) {
+  .app-shell {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .top-header {
+    padding: 14px 12px;
+  }
+
+  .header-controls {
+    gap: 6px;
+  }
+
+  .theme-toggle-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .tab-btn {
+    padding: 8px 5px;
+    font-size: 0.74rem;
+    gap: 4px;
+  }
+
+  .tab-btn[aria-selected="true"]::after {
+    inset: auto 6px 0;
+  }
+
+  .vet-subtabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+    overflow-x: visible;
+  }
+
+  .vet-subtab-btn {
+    padding: 8px 8px;
+    font-size: 0.78rem;
+  }
+}
+
+@media (max-width: 400px) {
+  .kv-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .deadline-row,
+  .id-code-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .dialog-header,
+  .dialog-body,
+  .dialog-footer {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
+
+/* Print-only clinical summary sheet */
+.vet-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-size: 10pt;
+    line-height: 1.38;
+  }
+
+  .app-shell {
+    display: none !important;
+  }
+
+  .vet-print-sheet {
+    display: flex !important;
+    flex-direction: column;
+    gap: 12px;
+    color: #111827;
+  }
+
+  .print-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    border-bottom: 2px solid #14362b;
+    padding-bottom: 8px;
+    gap: 12px;
+  }
+
+  .print-eyebrow {
+    font-size: 8pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #14362b;
+  }
+
+  .print-header h1 {
+    font-size: 16pt;
+    color: #111827;
+    margin-top: 2px;
+  }
+
+  .print-subtitle,
+  .print-date {
+    font-size: 8.5pt;
+    color: #4b5563;
+  }
+
+  .print-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .print-box {
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    padding: 9px 11px;
+    break-inside: avoid;
+  }
+
+  .print-box h2 {
+    font-size: 8.5pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #14362b;
+    border-bottom: 1px solid #e5e7eb;
+    padding-bottom: 4px;
+    margin-bottom: 6px;
+  }
+
+  .print-dl {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .print-dl > div {
+    display: grid;
+    grid-template-columns: 36% 64%;
+    gap: 6px;
+    font-size: 8.5pt;
+  }
+
+  .print-dl dt {
+    color: #4b5563;
+    font-weight: 600;
+  }
+
+  .print-dl dd {
+    color: #111827;
+    white-space: pre-line;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8pt;
+  }
+
+  .print-table th,
+  .print-table td {
+    text-align: left;
+    padding: 4px 5px;
+    border-bottom: 1px solid #e5e7eb;
+    vertical-align: top;
+  }
+
+  .print-table th {
+    font-weight: 700;
+    color: #374151;
+    background: #f3f4f6;
+  }
+
+  .print-empty {
+    font-size: 8.5pt;
+    color: #6b7280;
   }
 }
 

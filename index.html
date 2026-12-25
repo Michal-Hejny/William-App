@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>William – Kalkulačka krmení</title>
-  <meta name="description" content="Kalkulačka krmné dávky, minerálů (FEDIAF 2025) a růstové křivky pro jezevčíka Williama I. Magic Heart von Diamond.">
+  <title>William – Krmná dávka, Růst a VetKarta</title>
+  <meta name="description" content="Kalkulačka krmné dávky, minerálů (FEDIAF 2025), růstové křivky a offline VetKarta pro jezevčíka Williama I. Magic Heart von Diamond.">
 
   <meta name="color-scheme" content="light dark">
   <script>
@@ -35,20 +35,19 @@
   <header class="top-header">
     <div class="header-bar">
       <div class="identity-block">
-        <span class="eyebrow">Výživový plán štěněte</span>
-        <h1>William I. Magic Heart von Diamond</h1>
-        <p class="dog-meta">Jezevčík krátkosrstý trpasličí / králičí · nar. 31. 8. 2026</p>
+        <span class="eyebrow">Výživa, růst a péče</span>
+        <h1 id="dog-header-name">William I. Magic Heart von Diamond</h1>
+        <p class="dog-meta" id="dog-header-meta">Jezevčík krátkosrstý trpasličí / králičí · nar. 31. 8. 2026</p>
       </div>
 
       <div class="header-controls">
-        <div class="nav-tabs" role="tablist" aria-label="Hlavní sekce kalkulačky">
+        <div class="nav-tabs" role="tablist" aria-label="Hlavní sekce aplikace">
           <button
             type="button"
             role="tab"
             class="tab-btn active"
             id="tab-btn-bowl"
             aria-selected="true"
-            aria-controls="bowl-tab"
             tabindex="0"
           >
             Krmná dávka
@@ -59,10 +58,20 @@
             class="tab-btn"
             id="tab-btn-weight"
             aria-selected="false"
-            aria-controls="weight-tab"
             tabindex="-1"
           >
             Růst a vážení
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="tab-btn"
+            id="tab-btn-vet"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            <span>VetKarta</span>
+            <span class="tab-alert-dot" id="vet-tab-dot" hidden aria-hidden="true"></span>
           </button>
         </div>
 
@@ -380,14 +389,518 @@
       </details>
 
     </section>
+
+    <!-- TAB 3: VETKARTA -->
+    <section class="tab-content" id="vet-tab" role="tabpanel" aria-labelledby="tab-btn-vet" hidden>
+      <div class="workspace-grid workspace-grid-vet">
+
+        <!-- Left Column: Deadlines, Records & Care Notes -->
+        <div class="column-stack">
+
+          <!-- Nadcházející termíny a péče -->
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Nadcházející termíny a péče</h2>
+            </div>
+            <div class="status-banner neutral" id="vet-deadlines-banner" role="status" aria-live="polite">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="vet-deadlines-banner-text">Zatím nejsou nastaveny žádné hlídané termíny</span>
+            </div>
+            <div class="active-meds-strip" id="vet-active-meds-strip" hidden></div>
+            <div class="deadlines-list" id="vet-deadlines-list"></div>
+          </div>
+
+          <!-- Zdravotní záznamy -->
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Zdravotní záznamy</h2>
+              <button type="button" class="btn-primary btn-compact" id="btn-add-vet-record">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="12" y1="5" x2="12" y2="19"></line>
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+                <span>Přidat záznam</span>
+              </button>
+            </div>
+            <div class="vet-subtabs" role="group" aria-label="Kategorie zdravotních záznamů">
+              <button type="button" class="vet-subtab-btn active" data-record-type="vaccinations" aria-pressed="true">
+                <span>Očkování</span>
+                <span class="subtab-count" id="vet-count-vaccinations">0</span>
+              </button>
+              <button type="button" class="vet-subtab-btn" data-record-type="dewormings" aria-pressed="false">
+                <span>Odčervení</span>
+                <span class="subtab-count" id="vet-count-dewormings">0</span>
+              </button>
+              <button type="button" class="vet-subtab-btn" data-record-type="medications" aria-pressed="false">
+                <span>Léky</span>
+                <span class="subtab-count" id="vet-count-medications">0</span>
+              </button>
+              <button type="button" class="vet-subtab-btn" data-record-type="vetVisits" aria-pressed="false">
+                <span>Návštěvy</span>
+                <span class="subtab-count" id="vet-count-vetVisits">0</span>
+              </button>
+            </div>
+            <div class="record-list" id="vet-records-list"></div>
+          </div>
+
+          <!-- Alergie, jídelní omezení a povaha -->
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Alergie, jídelní omezení a povaha</h2>
+              <button type="button" class="btn-secondary" id="btn-edit-vet-care">Upravit</button>
+            </div>
+            <div id="vet-care-summary"></div>
+          </div>
+
+        </div>
+
+        <!-- Right Column: Profile, Contacts & Offline Backup -->
+        <div class="column-stack">
+
+          <!-- Profil psa a identifikace -->
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Profil psa a identifikace</h2>
+              <button type="button" class="btn-secondary" id="btn-edit-vet-profile">Upravit profil</button>
+            </div>
+            <div class="profile-switcher-wrap" id="vet-profile-switcher-wrap" hidden>
+              <label for="vet-profile-select">Aktivní pes</label>
+              <select id="vet-profile-select"></select>
+            </div>
+            <div id="vet-profile-summary"></div>
+          </div>
+
+          <!-- Můj veterinář a nouzové kontakty -->
+          <div class="card">
+            <div class="section-header">
+              <h2 class="section-title">Můj veterinář a nouzové kontakty</h2>
+              <button type="button" class="btn-secondary" id="btn-edit-vet-contacts">Upravit</button>
+            </div>
+            <div id="vet-contacts-summary"></div>
+          </div>
+
+          <!-- Offline záloha a tisk -->
+          <div class="card card-subtle-fill">
+            <div class="section-header">
+              <h2 class="section-title">Offline záloha a tisk karty</h2>
+              <span class="meta-tag">100 % lokálně</span>
+            </div>
+            <p class="hint-text">
+              Všechna data jsou uložena pouze ve vašem prohlížeči. Pro zálohu nebo přenos do jiného telefonu exportujte JSON soubor.
+            </p>
+            <div class="backup-actions">
+              <button type="button" class="btn-primary" id="btn-print-vetkarta">Vytisknout / PDF přehled</button>
+              <div class="seg-grid-2">
+                <button type="button" class="btn-secondary btn-full" id="btn-export-backup">Exportovat zálohu (.json)</button>
+                <button type="button" class="btn-secondary btn-full" id="btn-import-backup">Obnovit ze zálohy (.json)</button>
+              </div>
+              <input type="file" id="input-import-backup" accept="application/json,.json" class="sr-only">
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    </section>
   </main>
+
+  <!-- DIALOG 1: Profil psa a identifikace -->
+  <dialog class="vet-dialog" id="dialog-vet-profile" closedby="any" aria-labelledby="dialog-vet-profile-title">
+    <form class="dialog-form" id="form-vet-profile">
+      <div class="dialog-header">
+        <h1 class="dialog-title" id="dialog-vet-profile-title">Profil psa a identifikace</h1>
+        <button type="button" class="dialog-close-btn" id="btn-vp-cancel" aria-label="Zavřít okno">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div class="field-group">
+          <label for="vp-name">Jméno psa *</label>
+          <input type="text" id="vp-name" name="name" maxlength="100" required autofocus>
+        </div>
+        <div class="field-group">
+          <label for="vp-breed">Plemeno</label>
+          <input type="text" id="vp-breed" name="breed" maxlength="120" placeholder="Jezevčík krátkosrstý trpasličí / králičí">
+        </div>
+        <div class="seg-grid-2">
+          <fieldset class="inline-fieldset">
+            <legend>Pohlaví</legend>
+            <div class="radio-row">
+              <label class="radio-option" for="vp-sex-male">
+                <input type="radio" id="vp-sex-male" name="vp-sex" value="male" checked>
+                <span>Pes</span>
+              </label>
+              <label class="radio-option" for="vp-sex-female">
+                <input type="radio" id="vp-sex-female" name="vp-sex" value="female">
+                <span>Fena</span>
+              </label>
+            </div>
+          </fieldset>
+          <div class="field-group">
+            <label for="vp-birthdate">Datum narození *</label>
+            <input type="date" id="vp-birthdate" name="birthDate" required>
+          </div>
+        </div>
+        <label class="checkbox-row" for="vp-neutered">
+          <input type="checkbox" id="vp-neutered" name="neutered">
+          <span>Kastrovaný / kastrovaná</span>
+        </label>
+        <div class="seg-grid-2">
+          <div class="field-group">
+            <label for="vp-coat">Barva a typ srsti</label>
+            <input type="text" id="vp-coat" name="coatColor" maxlength="80" placeholder="Např. černá s pálením">
+          </div>
+          <div class="field-group">
+            <label for="vp-marks">Zvláštní znaky</label>
+            <input type="text" id="vp-marks" name="distinguishingMarks" maxlength="180" placeholder="Např. bílá skvrnka na hrudi">
+          </div>
+        </div>
+        <div class="dialog-section-divider">Mikročip a pas</div>
+        <div class="field-group">
+          <label for="vp-chip">Číslo mikročipu (15 číslic ISO)</label>
+          <input type="text" id="vp-chip" name="chipNumber" inputmode="numeric" maxlength="40" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="203098100123456">
+        </div>
+        <div class="seg-grid-2">
+          <div class="field-group">
+            <label for="vp-chip-date">Datum čipování</label>
+            <input type="date" id="vp-chip-date" name="chipDate">
+          </div>
+          <div class="field-group">
+            <label for="vp-chip-location">Umístění čipu</label>
+            <input type="text" id="vp-chip-location" name="chipLocation" maxlength="100" placeholder="Levá strana krku">
+          </div>
+        </div>
+        <div class="seg-grid-2">
+          <div class="field-group">
+            <label for="vp-passport">Číslo EU pasu / průkazu</label>
+            <input type="text" id="vp-passport" name="passportNumber" maxlength="60" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="CZ 1700...">
+          </div>
+          <div class="field-group">
+            <label for="vp-passport-issuer">Vystavil / datum vydání</label>
+            <input type="text" id="vp-passport-issuer" name="passportIssuer" maxlength="140" placeholder="MVDr., klinika, datum">
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="vp-registration">Známka obce / pojištění / registrace</label>
+          <input type="text" id="vp-registration" name="registrationNote" maxlength="180" placeholder="Např. číslo známky nebo pojistné smlouvy">
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-secondary" data-close-dialog="dialog-vet-profile">Zrušit</button>
+        <button type="submit" class="btn-primary">Uložit profil</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG 2: Můj veterinář a nouzové kontakty -->
+  <dialog class="vet-dialog" id="dialog-vet-contacts" closedby="any" aria-labelledby="dialog-vet-contacts-title">
+    <form class="dialog-form" id="form-vet-contacts">
+      <div class="dialog-header">
+        <h1 class="dialog-title" id="dialog-vet-contacts-title">Veterinář a nouzové kontakty</h1>
+        <button type="button" class="dialog-close-btn" id="btn-vc-cancel" aria-label="Zavřít okno">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div class="dialog-section-divider first">Můj veterinář</div>
+        <div class="seg-grid-2">
+          <div class="field-group">
+            <label for="vc-clinic">Klinika / ordinace</label>
+            <input type="text" id="vc-clinic" name="clinicName" maxlength="120" autofocus placeholder="Vinivet – veterinární ordinace Plzeň Vinice">
+          </div>
+          <div class="field-group">
+            <label for="vc-doctor">Jméno lékaře</label>
+            <input type="text" id="vc-doctor" name="doctorName" maxlength="100" placeholder="MVDr. ...">
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="vc-phone">Telefon ordinace</label>
+          <input type="tel" id="vc-phone" name="vetPhone" maxlength="40" autocomplete="tel" placeholder="+420 737 709 370">
+        </div>
+        <div class="field-group">
+          <label for="vc-address">Adresa</label>
+          <input type="text" id="vc-address" name="vetAddress" maxlength="200" autocomplete="street-address" placeholder="Hodonínská 1062/63, 323 00 Plzeň – Vinice">
+        </div>
+        <div class="field-group">
+          <label for="vc-notes">Ordinační hodiny / poznámka</label>
+          <textarea id="vc-notes" name="vetNotes" rows="2" maxlength="400" placeholder="Po–Čt 8:30–12:00, 14:00–16:30 · Pá 8:00–12:00 · vinivet@seznam.cz"></textarea>
+        </div>
+
+        <div class="dialog-section-divider">Nouzový kontakt 1 (hlídání / rodina)</div>
+        <div class="seg-grid-2">
+          <div class="field-group">
+            <label for="vc-em1-name">Jméno</label>
+            <input type="text" id="vc-em1-name" name="em1Name" maxlength="100" placeholder="Jméno kontaktní osoby">
+          </div>
+          <div class="field-group">
+            <label for="vc-em1-role">Vztah / role</label>
+            <input type="text" id="vc-em1-role" name="em1Role" maxlength="80" placeholder="Partner / rodina / hlídání">
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="vc-em1-phone">Telefon</label>
+          <input type="tel" id="vc-em1-phone" name="em1Phone" maxlength="40" placeholder="+420 ...">
+        </div>
+
+        <div class="dialog-section-divider">Nouzový kontakt 2</div>
+        <div class="seg-grid-2">
+          <div class="field-group">
+            <label for="vc-em2-name">Jméno</label>
+            <input type="text" id="vc-em2-name" name="em2Name" maxlength="100" placeholder="Jméno kontaktní osoby">
+          </div>
+          <div class="field-group">
+            <label for="vc-em2-role">Vztah / role</label>
+            <input type="text" id="vc-em2-role" name="em2Role" maxlength="80" placeholder="Např. chovatel / soused">
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="vc-em2-phone">Telefon</label>
+          <input type="tel" id="vc-em2-phone" name="em2Phone" maxlength="40" placeholder="+420 ...">
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-secondary" data-close-dialog="dialog-vet-contacts">Zrušit</button>
+        <button type="submit" class="btn-primary">Uložit kontakty</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG 3: Alergie, jídelní omezení a povaha -->
+  <dialog class="vet-dialog" id="dialog-vet-care" closedby="any" aria-labelledby="dialog-vet-care-title">
+    <form class="dialog-form" id="form-vet-care">
+      <div class="dialog-header">
+        <h1 class="dialog-title" id="dialog-vet-care-title">Alergie, jídelní omezení a povaha</h1>
+        <button type="button" class="dialog-close-btn" id="btn-vcare-cancel" aria-label="Zavřít okno">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div class="field-group">
+          <label for="vcare-allergens">Alergeny a intolerance</label>
+          <textarea id="vcare-allergens" name="allergens" rows="2" maxlength="600" autofocus placeholder="Např. kuřecí bílkovina, pšenice, včelí bodnutí…"></textarea>
+        </div>
+        <div class="field-group">
+          <label for="vcare-reaction">Projevy reakce / první pomoc</label>
+          <textarea id="vcare-reaction" name="reactionNotes" rows="2" maxlength="600" placeholder="Např. svědění tlapek, otok — co podat nebo kdy volat veterinu"></textarea>
+        </div>
+        <div class="field-group">
+          <label for="vcare-diet">Jídelní omezení a doporučené krmení</label>
+          <textarea id="vcare-diet" name="dietRestrictions" rows="2" maxlength="600" placeholder="Např. nepodávat zbytky od stolu, pouze Yoggies MINI"></textarea>
+        </div>
+        <div class="field-group">
+          <label for="vcare-temperament">Povaha, zvyky a režim (pro hlídání)</label>
+          <textarea id="vcare-temperament" name="temperament" rows="3" maxlength="800" placeholder="Např. chování k cizím psům a dětem, na co je zvyklý, prevence skákání (páteř)…"></textarea>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-secondary" data-close-dialog="dialog-vet-care">Zrušit</button>
+        <button type="submit" class="btn-primary">Uložit poznámky</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG 4: Přidat / upravit zdravotní záznam -->
+  <dialog class="vet-dialog" id="dialog-vet-record" closedby="any" aria-labelledby="dialog-vet-record-title">
+    <form class="dialog-form" id="form-vet-record">
+      <div class="dialog-header">
+        <h1 class="dialog-title" id="dialog-vet-record-title">Nový zdravotní záznam</h1>
+        <button type="button" class="dialog-close-btn" id="btn-vr-cancel" aria-label="Zavřít okno">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div class="field-group">
+          <label for="vr-type">Kategorie záznamu</label>
+          <select id="vr-type" name="recordType">
+            <option value="vaccinations">Očkování</option>
+            <option value="dewormings">Odčervení a antiparazitika</option>
+            <option value="medications">Léky a dávkování</option>
+            <option value="vetVisits">Návštěvy veterináře</option>
+          </select>
+        </div>
+
+        <!-- Očkování -->
+        <div class="vr-group" data-vr-group="vaccinations">
+          <div class="field-group">
+            <label for="vr-vac-title">Název očkování *</label>
+            <input type="text" id="vr-vac-title" name="vacTitle" maxlength="120" required autofocus placeholder="Např. Vzteklina, DHPPi+L4">
+          </div>
+          <div class="field-group">
+            <label for="vr-vac-product">Vakcína / šarže</label>
+            <input type="text" id="vr-vac-product" name="vacProduct" maxlength="120" placeholder="Např. Nobivac Rabies, č. šarže">
+          </div>
+          <div class="seg-grid-2">
+            <div class="field-group">
+              <label for="vr-vac-date">Datum aplikace *</label>
+              <input type="date" id="vr-vac-date" name="vacDate" required>
+            </div>
+            <div class="field-group">
+              <label for="vr-vac-next">Příští přeočkování</label>
+              <input type="date" id="vr-vac-next" name="vacNextDate">
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="vr-vac-vet">Veterinář / klinika</label>
+            <input type="text" id="vr-vac-vet" name="vacVet" maxlength="140" placeholder="MVDr. ...">
+          </div>
+          <div class="field-group">
+            <label for="vr-vac-note">Poznámka</label>
+            <textarea id="vr-vac-note" name="vacNote" rows="2" maxlength="500" placeholder="Např. bez reakce, přeočkování po roce"></textarea>
+          </div>
+        </div>
+
+        <!-- Odčervení a antiparazitika -->
+        <div class="vr-group" data-vr-group="dewormings" hidden>
+          <fieldset class="inline-fieldset">
+            <legend>Typ přípravku</legend>
+            <div class="radio-row">
+              <label class="radio-option" for="vr-dew-sub-deworming">
+                <input type="radio" id="vr-dew-sub-deworming" name="vr-dew-subtype" value="deworming" checked disabled>
+                <span>Odčervení</span>
+              </label>
+              <label class="radio-option" for="vr-dew-sub-ectoparasites">
+                <input type="radio" id="vr-dew-sub-ectoparasites" name="vr-dew-subtype" value="ectoparasites" disabled>
+                <span>Klíšťata a blechy</span>
+              </label>
+            </div>
+          </fieldset>
+          <div class="field-group">
+            <label for="vr-dew-product">Název přípravku *</label>
+            <input type="text" id="vr-dew-product" name="dewProduct" maxlength="120" required disabled placeholder="Např. Milbemax, Simparica Trio">
+          </div>
+          <div class="seg-grid-2">
+            <div class="field-group">
+              <label for="vr-dew-date">Datum podání *</label>
+              <input type="date" id="vr-dew-date" name="dewDate" required disabled>
+            </div>
+            <div class="field-group">
+              <label for="vr-dew-next">Další termín</label>
+              <input type="date" id="vr-dew-next" name="dewNextDate" disabled>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="vr-dew-note">Dávka / poznámka</label>
+            <textarea id="vr-dew-note" name="dewNote" rows="2" maxlength="500" disabled placeholder="Např. 1 tableta pro psy do 5 kg"></textarea>
+          </div>
+        </div>
+
+        <!-- Léky a dávkování -->
+        <div class="vr-group" data-vr-group="medications" hidden>
+          <div class="field-group">
+            <label for="vr-med-name">Název léku *</label>
+            <input type="text" id="vr-med-name" name="medName" maxlength="120" required disabled placeholder="Např. Probican pasta, Metronidazole">
+          </div>
+          <div class="seg-grid-2">
+            <div class="field-group">
+              <label for="vr-med-purpose">Účel / diagnóza</label>
+              <input type="text" id="vr-med-purpose" name="medPurpose" maxlength="140" disabled placeholder="Např. trávení, zánět ucha">
+            </div>
+            <div class="field-group">
+              <label for="vr-med-dosage">Dávkování a frekvence</label>
+              <input type="text" id="vr-med-dosage" name="medDosage" maxlength="120" disabled placeholder="Např. 1 tbl 2× denně">
+            </div>
+          </div>
+          <div class="seg-grid-2">
+            <div class="field-group">
+              <label for="vr-med-start">Zahájení *</label>
+              <input type="date" id="vr-med-start" name="medStartDate" required disabled>
+            </div>
+            <div class="field-group">
+              <label for="vr-med-end">Ukončení (volitelné)</label>
+              <input type="date" id="vr-med-end" name="medEndDate" disabled>
+            </div>
+          </div>
+          <label class="checkbox-row" for="vr-med-active">
+            <input type="checkbox" id="vr-med-active" name="medActive" checked disabled>
+            <span>Aktuálně užívá (zobrazit v přehledu termínů)</span>
+          </label>
+          <div class="field-group">
+            <label for="vr-med-note">Způsob podání / poznámka</label>
+            <textarea id="vr-med-note" name="medNote" rows="2" maxlength="500" disabled placeholder="Např. podat s krmivem"></textarea>
+          </div>
+        </div>
+
+        <!-- Návštěvy veterináře -->
+        <div class="vr-group" data-vr-group="vetVisits" hidden>
+          <div class="field-group">
+            <label for="vr-vis-title">Důvod návštěvy *</label>
+            <input type="text" id="vr-vis-title" name="visTitle" maxlength="140" required disabled placeholder="Např. Vstupní prohlídka, kontrola zubů">
+          </div>
+          <div class="seg-grid-2">
+            <div class="field-group">
+              <label for="vr-vis-date">Datum návštěvy *</label>
+              <input type="date" id="vr-vis-date" name="visDate" required disabled>
+            </div>
+            <div class="field-group">
+              <label for="vr-vis-weight">Zjištěná váha (kg)</label>
+              <input type="number" id="vr-vis-weight" name="visWeight" inputmode="decimal" step="0.01" min="0.4" max="80.0" disabled placeholder="Např. 2,85">
+            </div>
+          </div>
+          <label class="checkbox-row" for="vr-vis-sync-weight">
+            <input type="checkbox" id="vr-vis-sync-weight" name="visSyncWeight" checked disabled>
+            <span>Zapsat váhu i do Růstu a vážení</span>
+          </label>
+          <div class="seg-grid-2">
+            <div class="field-group">
+              <label for="vr-vis-vet">Veterinář / klinika</label>
+              <input type="text" id="vr-vis-vet" name="visVet" maxlength="120" disabled placeholder="MVDr. ...">
+            </div>
+            <div class="field-group">
+              <label for="vr-vis-followup">Další kontrola (volitelné)</label>
+              <input type="date" id="vr-vis-followup" name="visFollowUp" disabled>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="vr-vis-note">Nález a doporučení</label>
+            <textarea id="vr-vis-note" name="visNote" rows="3" maxlength="800" disabled placeholder="Shrnutí prohlídky, doporučení lékaře…"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-secondary" data-close-dialog="dialog-vet-record">Zrušit</button>
+        <button type="submit" class="btn-primary" id="btn-vr-submit">Uložit záznam</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG 5: Potvrzení akce -->
+  <dialog class="vet-dialog vet-dialog-sm" id="dialog-vet-confirm" closedby="any" aria-labelledby="dialog-vet-confirm-title">
+    <form class="dialog-form" method="dialog">
+      <div class="dialog-header">
+        <h1 class="dialog-title" id="dialog-vet-confirm-title">Potvrzení</h1>
+      </div>
+      <div class="dialog-body">
+        <p class="confirm-text" id="dialog-vet-confirm-message"></p>
+      </div>
+      <div class="dialog-footer">
+        <button type="submit" class="btn-secondary" id="btn-confirm-cancel" value="cancel" autofocus>Zrušit</button>
+        <button type="submit" class="btn-danger" id="btn-confirm-ok" value="confirm">Odstranit</button>
+      </div>
+    </form>
+  </dialog>
 
   <div class="toast" id="toast-msg" role="status" aria-live="polite" aria-atomic="true"></div>
 
 </div>
 
+<!-- Print-only clinical summary sheet -->
+<article class="vet-print-sheet" id="vet-print-sheet" aria-hidden="true"></article>
+
 <script defer src="./data/catalog.js"></script>
 <script defer src="./js/nutrition-engine.js"></script>
+<script defer src="./js/vetkarta.js"></script>
 <script defer src="./js/app.js"></script>
 </body>
 </html>
