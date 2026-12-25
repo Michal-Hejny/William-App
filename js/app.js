@@ -61,6 +61,10 @@
     bcsOffset: 0.0,     // -0.10 | 0.0 | +0.10
     boost15: false,     // false | true (+15 %)
     enabledSupplements: {},
+    suppTiming: {},     // { [suppId]: 'bf' | 'dn' | 'both_equal' }
+    suppDialogBrand: 'all',
+    selectedPackSizeByBase: {}, // { [baseId]: packSizeG }
+    openContainers: [], // [{ id, name, openedAtMs, shelfLifeHours }]
     weighings: DEFAULT_WEIGHINGS.map(w => ({ ...w })),
     suppChecks: {
       date: Engine.getTodayLocalDate(),
@@ -203,6 +207,30 @@
         }
       }
 
+      const storedSuppTiming = localStorage.getItem('wk_suppTiming');
+      if (storedSuppTiming) {
+        const parsedTiming = JSON.parse(storedSuppTiming);
+        if (parsedTiming && typeof parsedTiming === 'object') {
+          appState.suppTiming = parsedTiming;
+        }
+      }
+
+      const storedPackSizes = localStorage.getItem('wk_packSizes');
+      if (storedPackSizes) {
+        const parsedPacks = JSON.parse(storedPackSizes);
+        if (parsedPacks && typeof parsedPacks === 'object') {
+          appState.selectedPackSizeByBase = parsedPacks;
+        }
+      }
+
+      const storedOpenContainers = localStorage.getItem('wk_openContainers');
+      if (storedOpenContainers) {
+        const parsedOpen = JSON.parse(storedOpenContainers);
+        if (Array.isArray(parsedOpen)) {
+          appState.openContainers = parsedOpen.filter(c => c && c.id && c.name && typeof c.openedAtMs === 'number');
+        }
+      }
+
       const storedWeighings = localStorage.getItem('wk_weighings');
       if (storedWeighings) {
         const sanitized = sanitizeWeighingList(JSON.parse(storedWeighings));
@@ -233,6 +261,9 @@
       localStorage.setItem('wk_bcsOffset', String(appState.bcsOffset));
       localStorage.setItem('wk_boost15', String(appState.boost15));
       localStorage.setItem('wk_enabledSupplements', JSON.stringify(appState.enabledSupplements));
+      localStorage.setItem('wk_suppTiming', JSON.stringify(appState.suppTiming));
+      localStorage.setItem('wk_packSizes', JSON.stringify(appState.selectedPackSizeByBase));
+      localStorage.setItem('wk_openContainers', JSON.stringify(appState.openContainers));
       localStorage.setItem('wk_weighings', JSON.stringify(appState.weighings));
       localStorage.setItem('wk_suppChecks', JSON.stringify(serializeSuppChecksForStorage()));
       return true;
@@ -363,7 +394,7 @@
   }
 
   /* ==========================================================================
-   * 3. DYNAMICKÉ VYKRESLOVÁNÍ DOPLŇKŮ STRAVY A VAŘENÉ STRAVY
+   * 3. DYNAMICKÉ VYKRESLOVÁNÍ DOPLŇKŮ, MIKRONUTRIENTŮ, ZÁSOB A 48H ČERSTVOSTI
    * ========================================================================== */
   function renderSupplementsUI(mealSupplements, isBreakfast) {
     ensureTodaySuppChecks();
@@ -373,26 +404,27 @@
     const rowsContainer = document.getElementById('supplements-rows-container');
     const footnoteEl = document.getElementById('supplements-footnote');
     const otherNoteEl = document.getElementById('supplements-other-meal-note');
+    const otherNoteTextEl = document.getElementById('supplements-other-meal-text');
 
     const thisMealItems = mealSupplements.itemsForThisMeal;
     const otherMealItems = mealSupplements.itemsForOtherMeal;
 
-    if (otherMealItems.length > 0 && thisMealItems.length === 0) {
-      const brandNames = [...new Set(otherMealItems.map(s => Catalog.SUPPLEMENT_BRANDS[s.brandId]?.name).filter(Boolean))];
-      const suppNames = otherMealItems.map(s => s.name).join(', ');
-      const targetMealWord = isBreakfast ? 'k večeři' : 'ke snídani';
-      otherNoteEl.textContent = `Doplňky ${brandNames.join(', ')} (${suppNames}) jsou nastaveny 1× denně ${targetMealWord}.`;
-      otherNoteEl.style.display = 'block';
-    } else {
-      otherNoteEl.style.display = 'none';
-    }
-
     if (thisMealItems.length === 0) {
       cardEl.style.display = 'none';
       rowsContainer.innerHTML = '';
+      if (otherMealItems.length > 0) {
+        const brandNames = [...new Set(otherMealItems.map(s => Catalog.SUPPLEMENT_BRANDS[s.brandId]?.name).filter(Boolean))];
+        const suppNames = otherMealItems.map(s => s.name).join(', ');
+        const targetMealWord = isBreakfast ? 'k večeři' : 'ke snídani';
+        otherNoteTextEl.textContent = `Doplňky ${brandNames.join(', ')} (${suppNames}) jsou nastaveny ${targetMealWord}.`;
+      } else {
+        otherNoteTextEl.textContent = 'K této porci nejsou zapnuty žádné doplňky stravy.';
+      }
+      otherNoteEl.style.display = 'flex';
       return;
     }
 
+    otherNoteEl.style.display = 'none';
     cardEl.style.display = 'flex';
     const brandNames = [...new Set(thisMealItems.map(it => Catalog.SUPPLEMENT_BRANDS[it.supplement.brandId]?.name).filter(Boolean))];
     const mealWord = isBreakfast ? 'ke snídani' : 'k večeři';
@@ -408,7 +440,6 @@
       if (isChecked) doneCount++;
 
       if (supp.dosing.ruleSummary) footnotes.add(supp.dosing.ruleSummary);
-      if (supp.storageNote) footnotes.add(supp.storageNote);
 
       const row = document.createElement('div');
       row.className = `supplement-row${isChecked ? ' checked' : ''}`;
@@ -442,7 +473,13 @@
 
       const subLine = document.createElement('div');
       subLine.className = 'supplement-sub';
-      const subParts = [supp.summaryText, supp.administrationNote].filter(Boolean);
+      const packDur = supp.packSizeUnits
+        ? Engine.computePackDuration(item.dailyDose, supp.packSizeUnits)
+        : null;
+      const subParts = [
+        supp.summaryText,
+        packDur && packDur.days > 0 ? `balení ${supp.packSizeLabel} ≈ ${packDur.label}` : ''
+      ].filter(Boolean);
       subLine.textContent = subParts.join(' · ');
 
       info.appendChild(topLine);
@@ -465,7 +502,283 @@
     const allDone = doneCount === totalCount;
     badgeEl.textContent = allDone ? 'Hotovo' : `${doneCount} / ${totalCount} přidáno`;
     badgeEl.className = `supplements-progress${allDone ? ' all-done' : ''}`;
-    footnoteEl.textContent = Array.from(footnotes).join(' · ');
+    footnoteEl.textContent = Array.from(footnotes).slice(0, 2).join(' · ');
+  }
+
+  function renderMicronutrientsPanel(microEval) {
+    const badgeEl = document.getElementById('micro-summary-badge');
+    const alertsEl = document.getElementById('micro-alerts');
+    const listEl = document.getElementById('micro-list');
+
+    if (microEval.highCount > 0) {
+      badgeEl.className = 'micro-summary-badge danger';
+      badgeEl.textContent = `${microEval.highCount}× nad limitem`;
+    } else if (microEval.lowCount > 0) {
+      badgeEl.className = 'micro-summary-badge warn';
+      badgeEl.textContent = `${microEval.okCount}/${microEval.rows.length} v normě`;
+    } else {
+      badgeEl.className = 'micro-summary-badge';
+      badgeEl.textContent = `${microEval.rows.length}/${microEval.rows.length} v normě`;
+    }
+
+    alertsEl.innerHTML = microEval.alerts
+      .map(a => `<div class="micro-alert-item">${escapeHtml(a.text)}</div>`)
+      .join('');
+
+    listEl.innerHTML = microEval.rows.map(r => {
+      const valStr = r.per1000.toFixed(r.decimals).replace('.', ',');
+      const minStr = r.min.toFixed(r.decimals).replace('.', ',');
+      const maxStr = r.max !== null ? ` – max ${r.max.toFixed(r.decimals).replace('.', ',')}` : '+';
+      const suppStr = r.suppPer1000 >= (r.decimals === 0 ? 1 : Math.pow(10, -r.decimals))
+        ? `<span class="micro-val-supp">(+${r.suppPer1000.toFixed(r.decimals).replace('.', ',')} z doplňků)</span>`
+        : '';
+
+      let fillPct = Math.min(100, Math.max(4, Math.round((r.per1000 / Math.max(0.0001, r.min)) * 55)));
+      if (r.status === 'high') fillPct = 100;
+      const fillClass = r.status === 'low' ? ' low' : (r.status === 'high' ? ' high' : '');
+
+      return `
+        <div class="micro-row">
+          <div class="micro-row-top">
+            <span class="micro-name">${escapeHtml(r.label)}</span>
+            <span class="micro-val">${valStr} ${r.unit}${suppStr}</span>
+          </div>
+          <div class="micro-bar-track">
+            <div class="micro-bar-fill${fillClass}" style="width:${fillPct}%"></div>
+          </div>
+          <div class="micro-row-sub">
+            <span>${escapeHtml(r.role)}</span>
+            <span>min ${minStr}${maxStr} ${r.unit}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function formatPackWeightLabel(grams) {
+    return grams >= 1000 ? `${(grams / 1000).toFixed(grams % 1000 === 0 ? 0 : 1).replace('.', ',')} kg` : `${grams} g`;
+  }
+
+  function formatCzechDeadline(ms) {
+    const d = new Date(ms);
+    const days = ['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'];
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${days[d.getDay()]} ${d.getDate()}. ${d.getMonth() + 1}. v ${hh}:${mm}`;
+  }
+
+  function renderPantryPanel(mainObj, dailyMainG, topperObj) {
+    const rateEl = document.getElementById('pantry-daily-rate');
+    const durationEl = document.getElementById('pack-duration-text');
+    const pillsEl = document.getElementById('pack-size-pills');
+    const freshListEl = document.getElementById('freshness-list');
+    const openBtn = document.getElementById('btn-open-fresh-now');
+
+    rateEl.textContent = `${Math.round(dailyMainG)} g / den`;
+
+    const packSizes = (mainObj.packSizesG && mainObj.packSizesG.length > 0)
+      ? mainObj.packSizesG
+      : [2000, 5000];
+    let selectedPack = appState.selectedPackSizeByBase[mainObj.id];
+    if (!packSizes.includes(selectedPack)) {
+      selectedPack = packSizes[0];
+    }
+
+    const dur = Engine.computePackDuration(dailyMainG, selectedPack);
+    durationEl.textContent = `${formatPackWeightLabel(selectedPack)} → ${dur.label}`;
+
+    pillsEl.innerHTML = '';
+    packSizes.forEach(sizeG => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `pack-pill${sizeG === selectedPack ? ' active' : ''}`;
+      btn.setAttribute('aria-pressed', String(sizeG === selectedPack));
+      btn.textContent = formatPackWeightLabel(sizeG);
+      btn.addEventListener('click', () => {
+        appState.selectedPackSizeByBase[mainObj.id] = sizeG;
+        saveStateToLocalStorage();
+        updateUI();
+      });
+      pillsEl.appendChild(btn);
+    });
+
+    // Tlačítko pro 48h časovač otevřeného vlhkého/vařeného krmiva
+    const targetWet = (topperObj && topperObj.category !== 'none' && topperObj.openShelfLifeHours)
+      ? topperObj
+      : (mainObj.openShelfLifeHours ? mainObj : null);
+    openBtn.textContent = targetWet ? `Otevřeno teď (${targetWet.name.split('–')[0].trim().slice(0, 18)})` : 'Otevřeno teď';
+
+    // Seznam otevřených balení (48 h)
+    freshListEl.innerHTML = '';
+    if (!appState.openContainers || appState.openContainers.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'freshness-empty';
+      empty.textContent = 'Žádné rozdělané mokré krmivo. Kliknutím na „Otevřeno teď“ spustíte 48h odpočet čerstvosti (bez konzervantů).';
+      freshListEl.appendChild(empty);
+      return;
+    }
+
+    const nowMs = Date.now();
+    appState.openContainers.forEach(entry => {
+      const shelfH = entry.shelfLifeHours || 48;
+      const deadlineMs = entry.openedAtMs + shelfH * 3600000;
+      const remMs = deadlineMs - nowMs;
+      const remHours = Math.floor(remMs / 3600000);
+      const remMins = Math.max(0, Math.floor((remMs % 3600000) / 60000));
+
+      let stateClass = '';
+      let metaText = '';
+      if (remMs <= 0) {
+        stateClass = ' expired';
+        metaText = `Překročeno 48 h (limit byl ${formatCzechDeadline(deadlineMs)})`;
+      } else if (remHours < 6) {
+        stateClass = ' warn';
+        metaText = `Zbývá ${remHours} h ${remMins} min · spotřebovat do ${formatCzechDeadline(deadlineMs)}`;
+      } else {
+        metaText = `Zbývá ${remHours} h · spotřebovat do ${formatCzechDeadline(deadlineMs)}`;
+      }
+
+      const row = document.createElement('div');
+      row.className = `freshness-item${stateClass}`;
+
+      const info = document.createElement('div');
+      info.className = 'freshness-info';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'freshness-name';
+      nameEl.textContent = entry.name;
+      const metaEl = document.createElement('div');
+      metaEl.className = 'freshness-meta';
+      metaEl.textContent = metaText;
+      info.appendChild(nameEl);
+      info.appendChild(metaEl);
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'btn-secondary';
+      clearBtn.textContent = 'Spotřebováno';
+      clearBtn.addEventListener('click', () => {
+        appState.openContainers = appState.openContainers.filter(c => c.id !== entry.id);
+        saveStateToLocalStorage();
+        updateUI();
+        showToast('Otevřené krmivo odebráno ze seznamu.');
+      });
+
+      row.appendChild(info);
+      row.appendChild(clearBtn);
+      freshListEl.appendChild(row);
+    });
+  }
+
+  function renderSupplementSettingsDialog() {
+    const listEl = document.getElementById('supp-settings-list');
+    const countEl = document.getElementById('supp-dialog-count');
+    const todayStr = Engine.getTodayLocalDate();
+    const ageWeeks = Engine.getAgeInWeeks(todayStr);
+    const weightKg = Engine.getProjectedWeight(todayStr, appState.weighings);
+
+    ['all', 'canislab', 'yoggies'].forEach(brand => {
+      const btn = document.getElementById(`btn-supp-brand-${brand}`);
+      if (btn) {
+        btn.classList.toggle('active', appState.suppDialogBrand === brand);
+        btn.setAttribute('aria-pressed', String(appState.suppDialogBrand === brand));
+      }
+    });
+
+    const allSupps = Object.values(Catalog.SUPPLEMENTS_BY_ID);
+    const activeCount = Catalog.getActiveSupplements(appState.enabledSupplements).length;
+    countEl.textContent = `Aktivní: ${activeCount} ${activeCount === 1 ? 'doplněk' : (activeCount >= 2 && activeCount <= 4 ? 'doplňky' : 'doplňků')}`;
+
+    const filtered = allSupps.filter(s => appState.suppDialogBrand === 'all' || s.brandId === appState.suppDialogBrand);
+    listEl.innerHTML = '';
+
+    filtered.forEach(supp => {
+      const isEnabled = Object.prototype.hasOwnProperty.call(appState.enabledSupplements, supp.id)
+        ? Boolean(appState.enabledSupplements[supp.id])
+        : supp.enabledByDefault;
+      const brand = Catalog.SUPPLEMENT_BRANDS[supp.brandId];
+      const tooYoung = supp.minAgeWeeks && ageWeeks < supp.minAgeWeeks;
+      const dailyDose = Engine.computeSupplementDailyDose(supp, weightKg);
+      const doseStr = Engine.formatDoseCzech(dailyDose, supp.dosing.unit, supp.dosing.decimals);
+      const packDur = supp.packSizeUnits ? Engine.computePackDuration(dailyDose, supp.packSizeUnits) : null;
+      const effectiveTiming = appState.suppTiming[supp.id] || supp.mealTiming;
+
+      const card = document.createElement('div');
+      card.className = `supp-setting-item${isEnabled ? ' active' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'supp-setting-top';
+
+      const label = document.createElement('label');
+      label.className = 'supp-setting-check';
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = isEnabled;
+      checkbox.addEventListener('change', () => {
+        appState.enabledSupplements[supp.id] = checkbox.checked;
+        saveStateToLocalStorage();
+        updateUI();
+        renderSupplementSettingsDialog();
+      });
+
+      const textWrap = document.createElement('span');
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'supp-setting-title';
+      titleSpan.textContent = `${brand ? brand.name + ' · ' : ''}${supp.name}`;
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'supp-setting-meta';
+      metaSpan.textContent = `${supp.roleLabel} · ${supp.summaryText}`;
+      textWrap.appendChild(titleSpan);
+      textWrap.appendChild(metaSpan);
+
+      label.appendChild(checkbox);
+      label.appendChild(textWrap);
+      top.appendChild(label);
+
+      if (tooYoung) {
+        const ageTag = document.createElement('span');
+        ageTag.className = 'supp-age-tag';
+        ageTag.textContent = `Od ${Math.round(supp.minAgeWeeks / 4.33)} měs.`;
+        top.appendChild(ageTag);
+      }
+
+      card.appendChild(top);
+
+      if (isEnabled) {
+        const controls = document.createElement('div');
+        controls.className = 'supp-setting-controls';
+
+        const doseInfo = document.createElement('span');
+        doseInfo.className = 'dialog-sub';
+        doseInfo.textContent = `Dávka dnes: ${doseStr}${packDur && packDur.days > 0 ? ` · balení ${supp.packSizeLabel} ≈ ${packDur.label}` : ''}`;
+
+        const timingSel = document.createElement('select');
+        timingSel.className = 'supp-timing-select';
+        timingSel.setAttribute('aria-label', `Časování pro ${supp.name}`);
+        [
+          { value: 'bf', label: 'Ke snídani' },
+          { value: 'dn', label: 'K večeři' },
+          { value: 'both_equal', label: 'Rozdělit 50 / 50' }
+        ].forEach(optDef => {
+          const opt = document.createElement('option');
+          opt.value = optDef.value;
+          opt.textContent = optDef.label;
+          timingSel.appendChild(opt);
+        });
+        timingSel.value = effectiveTiming;
+        timingSel.addEventListener('change', () => {
+          appState.suppTiming[supp.id] = timingSel.value;
+          saveStateToLocalStorage();
+          updateUI();
+        });
+
+        controls.appendChild(doseInfo);
+        controls.appendChild(timingSel);
+        card.appendChild(controls);
+      }
+
+      listEl.appendChild(card);
+    });
   }
 
   function renderCookedDeficiencyCard(mainFood, evalInfo) {
@@ -578,7 +891,8 @@
       projectedKg,
       ageWeeks,
       appState.mealType,
-      mealShare
+      mealShare,
+      appState.suppTiming
     );
 
     // 4. Bezpečná gramáž ochucovadla a hlavního krmiva
@@ -627,13 +941,25 @@
     const rawMainG = (remKcal / mainObj.kcal) * 100.0;
     const roundedMainG = Math.round(rawMainG);
 
-    // 5. Nutriční vyhodnocení misky
+    // 5. Nutriční vyhodnocení misky + celodenní bilance mikronutrientů (FEDIAF 2025)
     const evalInfo = Engine.evaluateServedBowl(
       mainObj,
       rawMainG,
       topperObj,
       actualTopperG,
       mealSupplements.totals,
+      ageWeeks
+    );
+
+    const dailyMainG = rawMainG / mealShare;
+    const dailyTopperG = actualTopperG / mealShare;
+    const microEval = Engine.evaluateDailyMicronutrients(
+      mainObj,
+      dailyMainG,
+      topperObj,
+      dailyTopperG,
+      activeSupps,
+      projectedKg,
       ageWeeks
     );
 
@@ -657,8 +983,10 @@
       document.getElementById('readout-topper-exact').textContent = `${actualTopperG} g · ${Math.round(topperKcal)} kcal`;
     }
 
-    // 7. Doplňky stravy
+    // 7. Doplňky stravy, mikronutrienty a zásoby / 48h čerstvost
     renderSupplementsUI(mealSupplements, isBreakfast);
+    renderMicronutrientsPanel(microEval);
+    renderPantryPanel(mainObj, dailyMainG, topperObj);
 
     // 8. Stavový řádek a případná analýza vařené stravy
     const badgeEl = document.getElementById('reassurance-badge');
@@ -668,7 +996,10 @@
 
     renderCookedDeficiencyCard(mainObj, evalInfo);
 
-    if (mainObj.isCooked) {
+    if (microEval.highCount > 0) {
+      badgeEl.className = 'status-banner danger';
+      badgeTextEl.textContent = `Pozor na předávkování mikronutrienty (${microEval.highCount}× nad limitem FEDIAF) · Ca:P ${ratioDisplay} : 1`;
+    } else if (mainObj.isCooked) {
       if (evalInfo.severity === 'danger') {
         badgeEl.className = 'status-banner danger';
         badgeTextEl.textContent = `Nevyvážené pro trvalý růst štěněte · Ca:P ${ratioDisplay} : 1 (${stageText})`;
@@ -1181,6 +1512,71 @@
     });
 
     document.getElementById('btn-share-partner').addEventListener('click', shareWeighingsWithPartner);
+
+    // Nastavení doplňků stravy (<dialog>)
+    const suppDialog = document.getElementById('supplements-dialog');
+    const openSuppSettings = () => {
+      renderSupplementSettingsDialog();
+      if (typeof suppDialog.showModal === 'function') {
+        suppDialog.showModal();
+      } else {
+        suppDialog.setAttribute('open', '');
+      }
+    };
+    const closeSuppSettings = () => {
+      if (typeof suppDialog.close === 'function') {
+        suppDialog.close();
+      } else {
+        suppDialog.removeAttribute('open');
+      }
+    };
+
+    document.getElementById('btn-open-supp-settings').addEventListener('click', openSuppSettings);
+    document.getElementById('btn-open-supp-settings-alt').addEventListener('click', openSuppSettings);
+    document.getElementById('btn-close-supp-dialog').addEventListener('click', closeSuppSettings);
+    document.getElementById('btn-done-supp-dialog').addEventListener('click', closeSuppSettings);
+    suppDialog.addEventListener('click', e => {
+      if (e.target === suppDialog) closeSuppSettings();
+    });
+
+    ['all', 'canislab', 'yoggies'].forEach(brand => {
+      document.getElementById(`btn-supp-brand-${brand}`).addEventListener('click', () => {
+        appState.suppDialogBrand = brand;
+        renderSupplementSettingsDialog();
+      });
+    });
+
+    document.getElementById('btn-reset-supp-defaults').addEventListener('click', () => {
+      appState.enabledSupplements = {};
+      appState.suppTiming = {};
+      saveStateToLocalStorage();
+      updateUI();
+      renderSupplementSettingsDialog();
+      showToast('Obnoveny výchozí doplňky (Movement Junior + Imunovital Junior).');
+    });
+
+    // Časovač otevřeného vlhkého / vařeného krmiva (48 h)
+    document.getElementById('btn-open-fresh-now').addEventListener('click', () => {
+      const mainObj = Catalog.BASE_FOODS_BY_ID[Catalog.resolveBaseFoodId(appState.selectedBase)];
+      const topperObj = Catalog.TOPPERS_BY_ID[Catalog.resolveTopperId(appState.selectedTopper)];
+      const target = (topperObj && topperObj.category !== 'none' && topperObj.openShelfLifeHours)
+        ? topperObj
+        : (mainObj.openShelfLifeHours ? mainObj : null);
+
+      const label = target ? target.name : 'Otevřené mokré / vařené krmivo';
+      appState.openContainers.unshift({
+        id: 'open-' + Date.now(),
+        name: label,
+        openedAtMs: Date.now(),
+        shelfLifeHours: (target && target.openShelfLifeHours) || 48
+      });
+      if (appState.openContainers.length > 6) {
+        appState.openContainers = appState.openContainers.slice(0, 6);
+      }
+      saveStateToLocalStorage();
+      updateUI();
+      showToast(`Spuštěn 48h odpočet: ${label}`);
+    });
   }
 
   function registerAppBridge() {

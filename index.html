@@ -187,6 +187,32 @@
             </div>
           </div>
 
+          <!-- Zásoby a čerstvost (výdrž balení & 48h časovač) -->
+          <div class="card" id="pantry-card">
+            <div class="section-header">
+              <h2 class="section-title">Zásoby a čerstvost</h2>
+              <span class="meta-tag" id="pantry-daily-rate">-- g / den</span>
+            </div>
+
+            <div class="pantry-block">
+              <div class="pantry-row-head">
+                <span class="pantry-label">Výdrž balení hlavního krmiva</span>
+                <strong class="pantry-result" id="pack-duration-text">--</strong>
+              </div>
+              <div class="pack-pills" id="pack-size-pills" role="group" aria-label="Velikost balení hlavního krmiva"></div>
+            </div>
+
+            <div class="pantry-divider"></div>
+
+            <div class="pantry-block">
+              <div class="pantry-row-head">
+                <span class="pantry-label">Otevřené mokré / vařené (max. 48 h)</span>
+                <button type="button" class="btn-secondary" id="btn-open-fresh-now">Otevřeno teď</button>
+              </div>
+              <div class="freshness-list" id="freshness-list"></div>
+            </div>
+          </div>
+
         </div>
 
         <!-- Right Column: Sticky Live Readout -->
@@ -221,19 +247,43 @@
             <div class="supplements-panel" id="supplements-meal-card">
               <div class="supplements-header">
                 <span class="supplements-title" id="supplements-card-title">Doplňky ke snídani</span>
-                <span class="supplements-progress" id="supp-progress-badge">0 / 2</span>
+                <div class="supplements-header-actions">
+                  <span class="supplements-progress" id="supp-progress-badge">0 / 2</span>
+                  <button type="button" class="link-btn" id="btn-open-supp-settings">Nastavení</button>
+                </div>
               </div>
               <div class="supplements-list" id="supplements-rows-container"></div>
               <div class="supplements-footnote" id="supplements-footnote"></div>
             </div>
 
-            <div class="other-meal-note" id="supplements-other-meal-note"></div>
+            <div class="other-meal-note" id="supplements-other-meal-note">
+              <span id="supplements-other-meal-text"></span>
+              <button type="button" class="link-btn" id="btn-open-supp-settings-alt">Nastavení doplňků</button>
+            </div>
 
             <!-- Mineral Safety Status -->
             <div class="status-banner" id="reassurance-badge">
               <span class="status-dot" aria-hidden="true"></span>
               <span id="reassurance-text">V normě pro růst · Ca:P -- : 1</span>
             </div>
+
+            <!-- Comprehensive Vitamins & Minerals (FEDIAF 2025) -->
+            <details class="micro-details" id="micro-details">
+              <summary class="micro-summary">
+                <span class="micro-summary-title">Vitamíny, minerály a omega-3 (FEDIAF 2025)</span>
+                <span class="micro-summary-right">
+                  <span class="micro-summary-badge" id="micro-summary-badge">--</span>
+                  <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </span>
+              </summary>
+              <div class="micro-body">
+                <div class="micro-alerts" id="micro-alerts"></div>
+                <div class="micro-list" id="micro-list"></div>
+                <div class="micro-footnote">Celodenní přepočet na 1000 kcal ME (hlavní krmivo + ochucovadlo + aktivní doplňky) dle FEDIAF 2025 Table III-3b.</div>
+              </div>
+            </details>
 
             <!-- Cooked Food Nutritional Analysis -->
             <div class="deficiency-card" id="cooked-deficiency-box"></div>
@@ -998,6 +1048,34 @@
         <button type="submit" class="btn-danger" id="btn-confirm-ok" value="confirm">Odstranit</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="supp-dialog" id="supplements-dialog" aria-labelledby="supp-dialog-title">
+    <div class="dialog-shell">
+      <div class="dialog-header">
+        <div>
+          <h2 class="dialog-title" id="supp-dialog-title">Nastavení doplňků stravy</h2>
+          <p class="dialog-sub">Zaškrtněte doplňky Canis Lab a Yoggies, které William aktuálně užívá.</p>
+        </div>
+        <button type="button" class="btn-secondary" id="btn-close-supp-dialog">Zavřít</button>
+      </div>
+
+      <div class="dialog-filters">
+        <div class="dialog-brand-tabs" role="group" aria-label="Filtr značky doplňků">
+          <button type="button" class="pack-pill active" data-supp-brand="all" id="btn-supp-brand-all">Vše</button>
+          <button type="button" class="pack-pill" data-supp-brand="canislab" id="btn-supp-brand-canislab">Canis Lab</button>
+          <button type="button" class="pack-pill" data-supp-brand="yoggies" id="btn-supp-brand-yoggies">Yoggies</button>
+        </div>
+        <button type="button" class="link-btn" id="btn-reset-supp-defaults">Obnovit výchozí (Junior)</button>
+      </div>
+
+      <div class="dialog-list" id="supp-settings-list"></div>
+
+      <div class="dialog-footer">
+        <span class="dialog-sub" id="supp-dialog-count">Aktivní: 2 doplňky</span>
+        <button type="button" class="btn-primary" id="btn-done-supp-dialog">Hotovo</button>
+      </div>
+    </div>
   </dialog>
 
   <div class="toast" id="toast-msg" role="status" aria-live="polite" aria-atomic="true"></div>

@@ -264,64 +264,85 @@
   }
 
   /**
-   * Vypočte aktivní doplňky pro zvolené jídlo ('bf' | 'dn') a jejich celkový nutriční přínos.
+   * Vypočte aktivní doplňky pro zvolené jídlo ('bf' | 'dn') a jejich kompletní nutriční přínos.
+   * Podporuje uživatelské přepsání časování (`timingOverrides[suppId] = 'bf' | 'dn' | 'both_equal'`).
    */
-  function computeMealSupplements(activeSupplements, weightKg, ageWeeks, mealType, mealCalorieShare) {
+  function computeMealSupplements(activeSupplements, weightKg, ageWeeks, mealType, mealCalorieShare, timingOverrides = null) {
     const itemsForThisMeal = [];
     const itemsForOtherMeal = [];
-    const totals = { kcal: 0, caG: 0, pG: 0, vitD3Iu: 0 };
+    const ageSkippedItems = [];
+    const totals = {
+      kcal: 0, caG: 0, pG: 0,
+      vitAIu: 0, vitD3Iu: 0, vitEMg: 0, vitCMg: 0, biotinUg: 0,
+      znMg: 0, cuMg: 0, feMg: 0, mnMg: 0, iMg: 0, seUg: 0, epaDhaMg: 0
+    };
 
     (activeSupplements || []).forEach(supp => {
-      if (supp.minAgeWeeks && ageWeeks < supp.minAgeWeeks) return;
-      if (supp.maxAgeWeeks && ageWeeks > supp.maxAgeWeeks) return;
+      if (supp.minAgeWeeks && ageWeeks < supp.minAgeWeeks) {
+        ageSkippedItems.push(supp);
+        return;
+      }
+      if (supp.maxAgeWeeks && ageWeeks > supp.maxAgeWeeks) {
+        ageSkippedItems.push(supp);
+        return;
+      }
 
       const dailyDose = computeSupplementDailyDose(supp, weightKg);
       if (dailyDose <= 0) return;
 
-      const share = getSupplementMealShare(supp.mealTiming, mealType, mealCalorieShare);
+      const effectiveTiming = (timingOverrides && timingOverrides[supp.id]) || supp.mealTiming;
+      const share = getSupplementMealShare(effectiveTiming, mealType, mealCalorieShare);
       if (share <= 0) {
         itemsForOtherMeal.push(supp);
         return;
       }
 
       const mealDose = dailyDose * share;
-      const kcal = mealDose * (supp.nutrientsPerUnit.kcal || 0);
-      const caG = mealDose * (supp.nutrientsPerUnit.caG || 0);
-      const pG = mealDose * (supp.nutrientsPerUnit.pG || 0);
-      const vitD3Iu = mealDose * (supp.nutrientsPerUnit.vitD3Iu || 0);
+      const npu = supp.nutrientsPerUnit || {};
+      const nutrients = {
+        kcal: mealDose * (npu.kcal || 0),
+        caG: mealDose * (npu.caG || 0),
+        pG: mealDose * (npu.pG || 0),
+        vitAIu: mealDose * (npu.vitAIu || 0),
+        vitD3Iu: mealDose * (npu.vitD3Iu || 0),
+        vitEMg: mealDose * (npu.vitEMg || 0),
+        vitCMg: mealDose * (npu.vitCMg || 0),
+        biotinUg: mealDose * (npu.biotinUg || 0),
+        znMg: mealDose * (npu.znMg || 0),
+        cuMg: mealDose * (npu.cuMg || 0),
+        feMg: mealDose * (npu.feMg || 0),
+        mnMg: mealDose * (npu.mnMg || 0),
+        iMg: mealDose * (npu.iMg || 0),
+        seUg: mealDose * (npu.seUg || 0),
+        epaDhaMg: mealDose * (npu.epaDhaMg || 0)
+      };
 
-      totals.kcal += kcal;
-      totals.caG += caG;
-      totals.pG += pG;
-      totals.vitD3Iu += vitD3Iu;
+      Object.keys(totals).forEach(k => {
+        totals[k] += nutrients[k];
+      });
 
       itemsForThisMeal.push({
         supplement: supp,
+        effectiveTiming,
         dailyDose,
         mealDose,
         doseText: formatDoseCzech(mealDose, supp.dosing.unit, supp.dosing.decimals),
         measureText: formatSupplementMeasure(mealDose, supp.dosing.measure),
-        nutrients: { kcal, caG, pG, vitD3Iu }
+        nutrients
       });
     });
 
     return {
       itemsForThisMeal,
       itemsForOtherMeal,
+      ageSkippedItems,
       totals
     };
   }
 
   /* ==========================================================================
-   * 4. MINERÁLNÍ NORMY FEDIAF 2025 & BEZPEČNOSTNÍ AUTOPILOT OCHUCOVADEL
+   * 4. MINERÁLNÍ & MIKRONUTRIENTOVÉ NORMY FEDIAF 2025 (TABLE III-3b)
    * ========================================================================== */
-  /**
-   * Oficiální normy FEDIAF (září 2025, Table III-3b) na 1000 kcal ME pro štěňata malých plemen (<= 15 kg):
-   *   - Raný růst (< 14 týdnů): Ca 2,50–4,00 g, P >= 2,25 g, FEDIAF Ca:P 1,00–1,60 : 1
-   *   - Pozdní růst (>= 14 týdnů): Ca 2,00–4,50 g, P >= 1,75 g, FEDIAF Ca:P 1,00–1,80 : 1
-   *   - Vitamín D3 (celý růst): min. 138 IU / 1000 kcal ME (552 IU/kg sušiny)
-   * Ortopedické cílové pásmo kalkulačky pro míchání s ochucovadly: 1,10 : 1 až 1,60 : 1 (s 10% bezpečnostní rezervou nad FEDIAF minimem 1,00 : 1).
-   */
   function getFediafPuppyMineralNorms(ageWeeks) {
     const isLateGrowth = ageWeeks >= 14.0;
     return {
@@ -337,6 +358,141 @@
       safeTargetMaxRatio: isLateGrowth ? 1.65 : 1.60,
       minVitD3Per1000: 138.0
     };
+  }
+
+  /**
+   * Kompletní seznam klíčových vitamínů, minerálů a omega-3 dle FEDIAF 2025 (Table III-3b, na 1000 kcal ME).
+   */
+  function getFediafMicronutrientNorms(ageWeeks) {
+    const isLate = ageWeeks >= 14.0;
+    return [
+      { key: 'caG',      label: 'Vápník (Ca)',       group: 'Makrominerály', unit: 'g',  decimals: 2, min: isLate ? 2.00 : 2.50, max: isLate ? 4.50 : 4.00, role: 'Kosti, zuby a vývoj páteře' },
+      { key: 'pG',       label: 'Fosfor (P)',        group: 'Makrominerály', unit: 'g',  decimals: 2, min: isLate ? 1.75 : 2.25, max: 4.00,                 role: 'Mineralizace kostry v rovnováze s Ca' },
+      { key: 'vitAIu',   label: 'Vitamín A',         group: 'Vitamíny',      unit: 'IU', decimals: 0, min: 1250,                 max: 100000,               role: 'Zrak, sliznice, kůže a imunita' },
+      { key: 'vitD3Iu',  label: 'Vitamín D3',        group: 'Vitamíny',      unit: 'IU', decimals: 0, min: 138,                  max: 568,                  role: 'Vstřebávání vápníku a fosforu' },
+      { key: 'vitEMg',   label: 'Vitamín E',         group: 'Vitamíny',      unit: 'mg', decimals: 1, min: 12.5,                 max: null,                 role: 'Antioxidant, ochrana buněk a svalů' },
+      { key: 'znMg',     label: 'Zinek (Zn)',        group: 'Stopové prvky', unit: 'mg', decimals: 1, min: 25.0,                 max: 71.0,                 role: 'Kůže, srst, imunita a hojení' },
+      { key: 'cuMg',     label: 'Měď (Cu)',          group: 'Stopové prvky', unit: 'mg', decimals: 2, min: 2.75,                 max: 7.10,                 role: 'Krvetvorba, pigmentace a kolagen' },
+      { key: 'feMg',     label: 'Železo (Fe)',       group: 'Stopové prvky', unit: 'mg', decimals: 1, min: 22.0,                 max: 355.0,                role: 'Přenos kyslíku a krvetvorba' },
+      { key: 'mnMg',     label: 'Mangan (Mn)',       group: 'Stopové prvky', unit: 'mg', decimals: 1, min: 1.4,                  max: 42.6,                 role: 'Vývoj chrupavek a kostní tkáně' },
+      { key: 'iMg',      label: 'Jód (I)',           group: 'Stopové prvky', unit: 'mg', decimals: 2, min: 0.38,                 max: 2.80,                 role: 'Funkce štítné žlázy (pozor na přebytek z řas)' },
+      { key: 'seUg',     label: 'Selen (Se)',        group: 'Stopové prvky', unit: 'µg', decimals: 1, min: 87.5,                 max: 142.0,                role: 'Antioxidační ochrana a imunita' },
+      { key: 'epaDhaMg', label: 'Omega-3 EPA+DHA',   group: 'Mastné kyseliny', unit: 'mg', decimals: 0, min: 130,                max: 3700,                 role: 'Vývoj mozku, zraku a protizánětlivý účinek' }
+    ];
+  }
+
+  /**
+   * Vyhodnotí celodenní bilanci vitamínů, minerálů a omega-3 na 1000 kcal ME
+   * ze zvoleného hlavního krmiva, ochucovadla a všech aktivních doplňků stravy.
+   */
+  function evaluateDailyMicronutrients(mainFood, dailyMainG, topper, dailyTopperG, activeSupplements, weightKg, ageWeeks) {
+    const norms = getFediafMicronutrientNorms(ageWeeks);
+    const suppDailyTotals = {
+      kcal: 0, caG: 0, pG: 0,
+      vitAIu: 0, vitD3Iu: 0, vitEMg: 0, vitCMg: 0, biotinUg: 0,
+      znMg: 0, cuMg: 0, feMg: 0, mnMg: 0, iMg: 0, seUg: 0, epaDhaMg: 0
+    };
+
+    const activeContributingSupps = [];
+    (activeSupplements || []).forEach(supp => {
+      if (supp.minAgeWeeks && ageWeeks < supp.minAgeWeeks) return;
+      if (supp.maxAgeWeeks && ageWeeks > supp.maxAgeWeeks) return;
+      const dailyDose = computeSupplementDailyDose(supp, weightKg);
+      if (dailyDose <= 0) return;
+      activeContributingSupps.push({ supp, dailyDose });
+      const npu = supp.nutrientsPerUnit || {};
+      Object.keys(suppDailyTotals).forEach(k => {
+        suppDailyTotals[k] += dailyDose * (npu[k] || 0);
+      });
+    });
+
+    const mainKcal = (dailyMainG / 100.0) * mainFood.kcal;
+    const topperKcal = (topper && dailyTopperG > 0) ? (dailyTopperG / 100.0) * topper.kcal : 0;
+    const totalKcal = Math.max(1.0, mainKcal + topperKcal + suppDailyTotals.kcal);
+    const factor1000 = 1000.0 / totalKcal;
+
+    const mainM = mainFood.micronutrientsPerKg || {};
+    const topM = (topper && topper.micronutrientsPerKg) || {};
+
+    const rawDaily = {
+      caG: (dailyMainG / 100.0) * mainFood.caPct + (topper ? (dailyTopperG / 100.0) * topper.caPct : 0) + suppDailyTotals.caG,
+      pG: (dailyMainG / 100.0) * mainFood.pPct + (topper ? (dailyTopperG / 100.0) * topper.pPct : 0) + suppDailyTotals.pG
+    };
+
+    ['vitAIu', 'vitD3Iu', 'vitEMg', 'znMg', 'cuMg', 'feMg', 'mnMg', 'iMg', 'seUg', 'epaDhaMg'].forEach(key => {
+      const fromMain = (dailyMainG / 1000.0) * (mainM[key] || 0);
+      const fromTop = (topper && dailyTopperG > 0) ? (dailyTopperG / 1000.0) * (topM[key] || 0) : 0;
+      rawDaily[key] = fromMain + fromTop + (suppDailyTotals[key] || 0);
+    });
+
+    const rows = norms.map(n => {
+      const per1000 = (rawDaily[n.key] || 0) * factor1000;
+      const suppPer1000 = (suppDailyTotals[n.key] || 0) * factor1000;
+      let status = 'ok';
+      if (n.max !== null && per1000 > n.max) {
+        status = 'high';
+      } else if (per1000 < n.min) {
+        status = 'low';
+      } else if (n.max !== null && per1000 > n.max * 0.85) {
+        status = 'near_high';
+      }
+      const pctOfMin = n.min > 0 ? Math.round((per1000 / n.min) * 100) : 100;
+      return {
+        ...n,
+        per1000,
+        suppPer1000,
+        pctOfMin,
+        status
+      };
+    });
+
+    const alerts = [];
+    rows.forEach(r => {
+      if (r.status === 'high') {
+        alerts.push({
+          level: 'danger',
+          text: `Překročen limit ${r.label}: ${r.per1000.toFixed(r.decimals).replace('.', ',')} ${r.unit} / 1000 kcal (max. ${r.max.toFixed(r.decimals).replace('.', ',')} ${r.unit}).`
+        });
+      }
+    });
+
+    const lowCount = rows.filter(r => r.status === 'low').length;
+    const highCount = rows.filter(r => r.status === 'high').length;
+
+    return {
+      totalKcal,
+      rows,
+      alerts,
+      lowCount,
+      highCount,
+      okCount: rows.length - lowCount - highCount,
+      suppDailyTotals
+    };
+  }
+
+  /**
+   * Vypočítá výdrž balení krmiva nebo doplňku ve dnech při aktuální denní spotřebě.
+   */
+  function computePackDuration(dailyAmount, packSizeUnits) {
+    if (!(dailyAmount > 0) || !(packSizeUnits > 0)) {
+      return { days: 0, weeks: 0, months: 0, label: '--' };
+    }
+    const days = Math.floor(packSizeUnits / dailyAmount);
+    const weeks = +(days / 7).toFixed(1);
+    const months = +(days / 30.4).toFixed(1);
+    let label = '';
+    if (days < 1) {
+      label = 'méně než 1 den';
+    } else if (days === 1) {
+      label = '1 den';
+    } else if (days <= 4) {
+      label = `${days} dny`;
+    } else if (days < 60) {
+      label = `${days} dní`;
+    } else {
+      label = `${days} dní (≈ ${String(months).replace('.', ',')} měs.)`;
+    }
+    return { days, weeks, months, label };
   }
 
   function computeMaxSafeTopperGrams(mainFood, topper, mealTargetKcal, weightKg, ageWeeks, mealShare, suppTotals = { kcal: 0, caG: 0, pG: 0, vitD3Iu: 0 }) {
@@ -549,6 +705,9 @@
     getSupplementMealShare,
     computeMealSupplements,
     getFediafPuppyMineralNorms,
+    getFediafMicronutrientNorms,
+    evaluateDailyMicronutrients,
+    computePackDuration,
     computeMaxSafeTopperGrams,
     evaluateServedBowl
   });

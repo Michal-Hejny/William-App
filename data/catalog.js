@@ -126,6 +126,39 @@
     return FOOD_BRANDS[brand.id];
   }
 
+  const EMPTY_MICROS = Object.freeze({
+    vitAIu: 0,
+    vitD3Iu: 0,
+    vitEMg: 0,
+    vitCMg: 0,
+    biotinUg: 0,
+    znMg: 0,
+    cuMg: 0,
+    feMg: 0,
+    mnMg: 0,
+    iMg: 0,
+    seUg: 0,
+    epaDhaMg: 0
+  });
+
+  function normalizeMicros(raw, fallbackVitD3 = 0) {
+    const src = raw || {};
+    return Object.freeze({
+      vitAIu: src.vitAIu ?? 0,
+      vitD3Iu: src.vitD3Iu ?? fallbackVitD3 ?? 0,
+      vitEMg: src.vitEMg ?? 0,
+      vitCMg: src.vitCMg ?? 0,
+      biotinUg: src.biotinUg ?? 0,
+      znMg: src.znMg ?? 0,
+      cuMg: src.cuMg ?? 0,
+      feMg: src.feMg ?? 0,
+      mnMg: src.mnMg ?? 0,
+      iMg: src.iMg ?? 0,
+      seUg: src.seUg ?? 0,
+      epaDhaMg: src.epaDhaMg ?? 0
+    });
+  }
+
   /**
    * Registruje hlavní krmivo (granule / kompletní vařenou stravu / kompletní konzervu).
    * Pokud má položka `alsoRegisterAsTopper`, automaticky z ní odvodí i ochucovadlo bez duplicity dat.
@@ -137,6 +170,9 @@
     if (!(item.kcal > 0) || item.caPct < 0 || item.pPct < 0) {
       throw new Error(`Hlavní krmivo "${item.id}" má neplatné nutriční hodnoty.`);
     }
+
+    const defaultPacks = item.isCooked ? [150, 650] : [2000, 5000, 15000];
+    const micros = normalizeMicros(item.micronutrientsPerKg, item.vitD3IuPerKg ?? 0);
 
     const record = Object.freeze({
       id: item.id,
@@ -150,7 +186,10 @@
       pPct: item.pPct,          // g P / 100 g (%)
       proteinPct: item.proteinPct ?? null,
       fatPct: item.fatPct ?? null,
-      vitD3IuPerKg: item.vitD3IuPerKg ?? null,
+      vitD3IuPerKg: item.vitD3IuPerKg ?? micros.vitD3Iu ?? null,
+      micronutrientsPerKg: micros,
+      packSizesG: Object.freeze([...(item.packSizesG || defaultPacks)]),
+      openShelfLifeHours: item.openShelfLifeHours ?? (item.isCooked ? 48 : null),
       hasLiveProbiotics: Boolean(item.hasLiveProbiotics),
       hasPuppyTraceMineralNorm: item.hasPuppyTraceMineralNorm !== false,
       isCooked: Boolean(item.isCooked),
@@ -173,6 +212,9 @@
         caPct: record.caPct,
         pPct: record.pPct,
         vitD3IuPerKg: record.vitD3IuPerKg,
+        micronutrientsPerKg: record.micronutrientsPerKg,
+        packSizesG: record.packSizesG,
+        openShelfLifeHours: record.openShelfLifeHours ?? 48,
         maxKcalShare: tCfg.maxKcalShare ?? 0.50,
         maxDailyPerKg: tCfg.maxDailyPerKg ?? null,
         minRecommendedAgeWeeks: record.minRecommendedAgeWeeks,
@@ -195,6 +237,17 @@
       throw new Error(`Ochucovadlo "${item.id}" odkazuje na neregistrovanou značku "${item.brandId}".`);
     }
 
+    const defaultShelf = item.category === 'none' ? null : 48;
+    const defaultPacks = item.category === 'pastika'
+      ? [120]
+      : item.category === 'omacka'
+        ? [150]
+        : item.category === 'varna'
+          ? [150, 650]
+          : item.category === 'none'
+            ? []
+            : [200, 400, 800];
+
     const record = Object.freeze({
       id: item.id,
       brandId: item.brandId || null,
@@ -205,6 +258,9 @@
       caPct: item.caPct,
       pPct: item.pPct,
       vitD3IuPerKg: item.vitD3IuPerKg ?? 0,
+      micronutrientsPerKg: normalizeMicros(item.micronutrientsPerKg, item.vitD3IuPerKg ?? 0),
+      packSizesG: Object.freeze([...(item.packSizesG || defaultPacks)]),
+      openShelfLifeHours: item.openShelfLifeHours ?? defaultShelf,
       maxKcalShare: item.maxKcalShare ?? 0.10,
       maxDailyPerKg: item.maxDailyPerKg ?? null, // např. 5 g/kg/den pro paštiky, 8 ml/kg/den pro omáčky
       minRecommendedAgeWeeks: item.minRecommendedAgeWeeks || 8,
@@ -235,34 +291,27 @@
   }
 
   /**
-   * Registruje doplněk stravy s plnou podporou dávkování, časování k porci a nutričního přínosu.
-   * Podporované režimy dávkování (`dosing.mode`):
-   *   - 'per_kg': lineární dávka na kg hmotnosti (např. 0.20 g / kg = 1 g na 5 kg)
-   *   - 'fixed_daily': pevná denní dávka (např. 1 kapsle / 1 ml denně)
-   *   - 'weight_brackets': tabulka rozmezí hmotnosti [{ maxKg: 5, dose: 0.5 }, ...]
-   * Podporované časování (`mealTiming`):
-   *   - 'bf' (celá denní dávka ke snídani)
-   *   - 'dn' (celá denní dávka k večeři)
-   *   - 'both_proportional' (rozděleno 60 % snídaně / 40 % večeře)
-   *   - 'both_equal' (rozděleno 50 % snídaně / 50 % večeře)
+   * Registruje doplněk stravy s plnou podporou dávkování, časování k porci a kompletního profilu vitamínů a minerálů.
    */
   function registerSupplement(supp) {
     if (!supp || !supp.id || !SUPPLEMENT_BRANDS[supp.brandId]) {
       throw new Error(`Doplněk stravy "${supp && supp.id}" odkazuje na neregistrovanou značku "${supp && supp.brandId}".`);
     }
+    const n = supp.nutrientsPerUnit || {};
     const record = Object.freeze({
       id: supp.id,
       legacyCheckKey: supp.legacyCheckKey || null,
       brandId: supp.brandId,
       name: supp.name,
       roleLabel: supp.roleLabel || '',
-      icon: supp.icon || '💊',
-      category: supp.category || 'general', // 'joints' | 'immunity-multivitamin' | 'omega-oil' | 'probiotics' | 'minerals'
-      form: supp.form || 'powder',          // 'powder' | 'oil' | 'drops' | 'tablet' | 'capsule' | 'paste'
-      enabledByDefault: supp.enabledByDefault !== false,
+      category: supp.category || 'general', // 'joints' | 'immunity-multivitamin' | 'omega-oil' | 'probiotics' | 'minerals' | 'skin-coat' | 'hydration'
+      form: supp.form || 'powder',          // 'powder' | 'oil' | 'pellets' | 'sachet'
+      enabledByDefault: supp.enabledByDefault === true,
       mealTiming: supp.mealTiming || 'bf',
       minAgeWeeks: supp.minAgeWeeks || 8,
       maxAgeWeeks: supp.maxAgeWeeks || null,
+      packSizeUnits: supp.packSizeUnits || null,
+      packSizeLabel: supp.packSizeLabel || '',
       dosing: Object.freeze({
         mode: supp.dosing.mode || 'per_kg',
         amountPerKg: supp.dosing.amountPerKg ?? 0,
@@ -274,10 +323,21 @@
         ruleSummary: supp.dosing.ruleSummary || ''
       }),
       nutrientsPerUnit: Object.freeze({
-        kcal: supp.nutrientsPerUnit?.kcal ?? 0,
-        caG: supp.nutrientsPerUnit?.caG ?? 0,
-        pG: supp.nutrientsPerUnit?.pG ?? 0,
-        vitD3Iu: supp.nutrientsPerUnit?.vitD3Iu ?? 0
+        kcal: n.kcal ?? 0,
+        caG: n.caG ?? 0,
+        pG: n.pG ?? 0,
+        vitAIu: n.vitAIu ?? 0,
+        vitD3Iu: n.vitD3Iu ?? 0,
+        vitEMg: n.vitEMg ?? 0,
+        vitCMg: n.vitCMg ?? 0,
+        biotinUg: n.biotinUg ?? 0,
+        znMg: n.znMg ?? 0,
+        cuMg: n.cuMg ?? 0,
+        feMg: n.feMg ?? 0,
+        mnMg: n.mnMg ?? 0,
+        iMg: n.iMg ?? 0,
+        seUg: n.seUg ?? 0,
+        epaDhaMg: n.epaDhaMg ?? 0
       }),
       summaryText: supp.summaryText || '',
       administrationNote: supp.administrationNote || '',
@@ -311,6 +371,20 @@
    * 2. HLAVNÍ KRMIVA YOGGIES: GRANULE MINI (All Life Stages, s probiotiky)
    * ========================================================================== */
   const KIBBLE_GROUP_LABEL = 'Granule Yoggies MINI (kompletní krmivo s probiotiky)';
+  // Ověřený mikronutrientový profil Yoggies MINI (na 1 kg krmiva dle yoggies.cz;
+  // Cu = 10 mg/kg deklarovaná doplňková látka + ~4 mg/kg přirozeně z masa/jater = 14 mg/kg celkem)
+  const YOGGIES_KIBBLE_MICROS_STD = {
+    vitAIu: 10500, vitD3Iu: 1050, vitEMg: 200, vitCMg: 140, biotinUg: 210,
+    znMg: 120, cuMg: 14, feMg: 180, mnMg: 48, iMg: 1.6, seUg: 380, epaDhaMg: 1200
+  };
+  const YOGGIES_KIBBLE_MICROS_ACTIVE = {
+    vitAIu: 10000, vitD3Iu: 1000, vitEMg: 200, vitCMg: 140, biotinUg: 210,
+    znMg: 120, cuMg: 14, feMg: 180, mnMg: 48, iMg: 1.6, seUg: 380, epaDhaMg: 1400
+  };
+  const YOGGIES_KIBBLE_MICROS_FISH = {
+    vitAIu: 10500, vitD3Iu: 1050, vitEMg: 200, vitCMg: 140, biotinUg: 210,
+    znMg: 120, cuMg: 14, feMg: 180, mnMg: 48, iMg: 1.6, seUg: 380, epaDhaMg: 2600
+  };
 
   registerBaseFood({
     id: 'kibble_kureci',
@@ -324,6 +398,7 @@
     proteinPct: 26.0,
     fatPct: 10.0,
     vitD3IuPerKg: 1050,
+    micronutrientsPerKg: YOGGIES_KIBBLE_MICROS_STD,
     hasLiveProbiotics: true,
     hasPuppyTraceMineralNorm: true,
     isCooked: false
@@ -341,6 +416,7 @@
     proteinPct: 28.6,
     fatPct: 12.0,
     vitD3IuPerKg: 1000,
+    micronutrientsPerKg: YOGGIES_KIBBLE_MICROS_ACTIVE,
     hasLiveProbiotics: true,
     hasPuppyTraceMineralNorm: true,
     isCooked: false
@@ -359,6 +435,7 @@
     proteinPct: 24.5,
     fatPct: 9.5,
     vitD3IuPerKg: 1050,
+    micronutrientsPerKg: YOGGIES_KIBBLE_MICROS_FISH,
     hasLiveProbiotics: true,
     hasPuppyTraceMineralNorm: true,
     isCooked: false
@@ -376,6 +453,7 @@
     proteinPct: 26.0,
     fatPct: 10.0,
     vitD3IuPerKg: 1050,
+    micronutrientsPerKg: YOGGIES_KIBBLE_MICROS_STD,
     hasLiveProbiotics: true,
     hasPuppyTraceMineralNorm: true,
     isCooked: false
@@ -394,6 +472,7 @@
     proteinPct: 24.0,
     fatPct: 9.6,
     vitD3IuPerKg: 1050,
+    micronutrientsPerKg: YOGGIES_KIBBLE_MICROS_STD,
     hasLiveProbiotics: true,
     hasPuppyTraceMineralNorm: true,
     isCooked: false
@@ -411,6 +490,7 @@
     proteinPct: 24.1,
     fatPct: 10.4,
     vitD3IuPerKg: 1050,
+    micronutrientsPerKg: YOGGIES_KIBBLE_MICROS_STD,
     hasLiveProbiotics: true,
     hasPuppyTraceMineralNorm: true,
     isCooked: false
@@ -422,6 +502,11 @@
    * ========================================================================== */
   const COOKED_BASE_GROUP_LABEL = 'Vařená potrava Yoggies (7 ověřených receptur, od 3 měs.)';
   const COOKED_TOPPER_GROUP_LABEL = 'Vařená potrava Yoggies jako ochucovadlo (od 3 měs.)';
+  // Ověřený profil vařené řady Yoggies (vlhká hmota / kg dle yoggies.cz)
+  const YOGGIES_COOKED_MICROS = (vitD3Iu, epaDhaMg = 180) => ({
+    vitAIu: 3433, vitD3Iu, vitEMg: 27, vitCMg: 0, biotinUg: 0,
+    znMg: 18.5, cuMg: 2.1, feMg: 18, mnMg: 2.2, iMg: 0.32, seUg: 50, epaDhaMg
+  });
 
   registerBaseFood({
     id: 'main_varna_kureci',
@@ -435,6 +520,7 @@
     proteinPct: 18.5,
     fatPct: 10.8,
     vitD3IuPerKg: 179,
+    micronutrientsPerKg: YOGGIES_COOKED_MICROS(179),
     hasLiveProbiotics: false,
     hasPuppyTraceMineralNorm: false,
     isCooked: true,
@@ -459,6 +545,7 @@
     proteinPct: 18.5,
     fatPct: 12.5,
     vitD3IuPerKg: 180,
+    micronutrientsPerKg: YOGGIES_COOKED_MICROS(180),
     hasLiveProbiotics: false,
     hasPuppyTraceMineralNorm: false,
     isCooked: true,
@@ -483,6 +570,7 @@
     proteinPct: 16.1,
     fatPct: 7.95,
     vitD3IuPerKg: 165,
+    micronutrientsPerKg: YOGGIES_COOKED_MICROS(165),
     hasLiveProbiotics: false,
     hasPuppyTraceMineralNorm: false,
     isCooked: true,
@@ -507,6 +595,7 @@
     proteinPct: 15.0,
     fatPct: 8.0,
     vitD3IuPerKg: 160,
+    micronutrientsPerKg: YOGGIES_COOKED_MICROS(160),
     hasLiveProbiotics: false,
     hasPuppyTraceMineralNorm: false,
     isCooked: true,
@@ -531,6 +620,7 @@
     proteinPct: 17.0,
     fatPct: 11.0,
     vitD3IuPerKg: 198,
+    micronutrientsPerKg: YOGGIES_COOKED_MICROS(198),
     hasLiveProbiotics: false,
     hasPuppyTraceMineralNorm: false,
     isCooked: true,
@@ -555,6 +645,7 @@
     proteinPct: 16.0,
     fatPct: 10.0,
     vitD3IuPerKg: 175,
+    micronutrientsPerKg: YOGGIES_COOKED_MICROS(175),
     hasLiveProbiotics: false,
     hasPuppyTraceMineralNorm: false,
     isCooked: true,
@@ -579,6 +670,7 @@
     proteinPct: 17.0,
     fatPct: 18.7,
     vitD3IuPerKg: 178,
+    micronutrientsPerKg: YOGGIES_COOKED_MICROS(178, 3200),
     hasLiveProbiotics: false,
     hasPuppyTraceMineralNorm: false,
     isCooked: true,
@@ -886,8 +978,8 @@
   });
 
   /* ==========================================================================
-   * 5. DOPLŇKY STRAVY: CANIS LAB (Movement Junior & Imunovital Junior)
-   *    Ověřeno dle canislab.cz (12/2026) – bez přidávání dalších doplňků navíc.
+   * 5. DOPLŇKY STRAVY: CANIS LAB & YOGGIES (kompletní profil vitamínů a minerálů)
+   *    Výchozí zapnutí: pouze Movement Junior & Imunovital Junior (ostatní v nastavení)
    * ========================================================================== */
   registerSupplementBrand({
     id: 'canislab',
@@ -898,39 +990,41 @@
     verifiedAt: '2026-12'
   });
 
+  registerSupplementBrand({
+    id: 'yoggies',
+    name: 'Yoggies',
+    country: 'ČR / Německo',
+    website: 'https://yoggies.cz',
+    qualityNote: 'Přírodní za studena lisované oleje, probiotika a doplňky potravy bez chemie',
+    verifiedAt: '2026-12'
+  });
+
+  // --- CANIS LAB ---
   registerSupplement({
     id: 'canislab_movement_junior',
     legacyCheckKey: 'movement',
     brandId: 'canislab',
     name: 'Movement Junior',
-    roleLabel: 'kloubní výživa',
-    icon: '🏆',
+    roleLabel: 'kloubní výživa pro štěňata',
     category: 'joints',
     form: 'powder',
     enabledByDefault: true,
-    mealTiming: 'bf', // Režim: celá denní dávka 1× denně ke snídani
+    mealTiming: 'bf',
     minAgeWeeks: 8,
+    packSizeUnits: 90,
+    packSizeLabel: '90 g',
     dosing: {
       mode: 'per_kg',
-      amountPerKg: 0.20, // 1 g na 5 kg tělesné hmotnosti denně
+      amountPerKg: 0.20,
       unit: 'g',
       decimals: 2,
-      measure: {
-        name: 'odměrka',
-        unitsPerMeasure: 1.0, // 1 zarovnaná odměrka = 1 g
-        formatter: 'scoopFraction'
-      },
+      measure: { name: 'odměrka', unitsPerMeasure: 1.0, formatter: 'scoopFraction' },
       ruleSummary: '1 g / 5 kg váhy denně (1 odměrka = 1 g)'
     },
-    nutrientsPerUnit: {
-      kcal: 0,
-      caG: 0,
-      pG: 0,
-      vitD3Iu: 0
-    },
-    summaryText: 'Hydrolyzovaný kolagen (850 mg/g), zelenoústá mušle (70 mg/g), vaječná membrána (40 mg/g), vit. C (40 mg/g)',
-    administrationNote: 'nasypat a zamíchat do krmiva',
-    storageNote: 'Uchovávat v uzavřeném obalu v chladu, suchu a temnu, po otevření spotřebovat do 6 měs.'
+    nutrientsPerUnit: { vitCMg: 40 },
+    summaryText: 'Kolagen 850 mg/g, zelenoústá mušle 70 mg/g, vaječná membrána 40 mg/g, vit. C 40 mg/g',
+    administrationNote: 'zamíchat do krmiva',
+    storageNote: 'Uchovávat v suchu a temnu, po otevření spotřebovat do 6 měs.'
   });
 
   registerSupplement({
@@ -938,36 +1032,449 @@
     legacyCheckKey: 'imuno',
     brandId: 'canislab',
     name: 'Imunovital Junior',
-    roleLabel: 'imunita & multivitamin',
-    icon: '🛡️',
+    roleLabel: 'imunita & multivitamin pro štěňata',
     category: 'immunity-multivitamin',
     form: 'powder',
     enabledByDefault: true,
-    mealTiming: 'bf', // Režim: celá denní dávka 1× denně ke snídani
+    mealTiming: 'bf',
     minAgeWeeks: 8,
+    packSizeUnits: 90,
+    packSizeLabel: '90 g',
     dosing: {
       mode: 'per_kg',
-      amountPerKg: 0.20, // 1 g na 5 kg tělesné hmotnosti denně
+      amountPerKg: 0.20,
       unit: 'g',
       decimals: 2,
-      measure: {
-        name: 'odměrka',
-        unitsPerMeasure: 1.0, // 1 zarovnaná odměrka = 1 g
-        formatter: 'scoopFraction'
-      },
+      measure: { name: 'odměrka', unitsPerMeasure: 1.0, formatter: 'scoopFraction' },
       ruleSummary: '1 g / 5 kg váhy denně (1 odměrka = 1 g)'
     },
-    // Přesné analytické hodnoty na 1 g prášku dle etikety Canis Lab:
-    // Ca = 40,588 mg (0,040588 g), P = 30,260 mg (0,030260 g) -> Ca:P 1,34:1, Vit D3 = 2,4 IU/g
     nutrientsPerUnit: {
-      kcal: 0,
-      caG: 0.040588,
-      pG: 0.030260,
-      vitD3Iu: 2.4
+      caG: 0.040588, pG: 0.030260,
+      vitAIu: 26, vitD3Iu: 2.4, vitEMg: 0.708, vitCMg: 0.54, biotinUg: 70.33,
+      znMg: 0.4618, cuMg: 0.0586, feMg: 0.0099, mnMg: 0.100, iMg: 0.0035, seUg: 2.2, epaDhaMg: 12
     },
-    summaryText: 'Colostrum (IgG 15 mg/g), beta-glukany (110 mg/g), krill, FOS, vitamíny & minerály (Ca:P 1,34 : 1)',
-    administrationNote: 'nasypat a zamíchat do krmiva',
-    storageNote: 'Uchovávat v uzavřeném obalu v chladu, suchu a temnu, po otevření spotřebovat do 6 měs.'
+    summaryText: 'Colostrum (IgG 15 mg/g), beta-glukany 110 mg/g, krill, vitamíny A/D3/E/B/biotin & minerály',
+    administrationNote: 'zamíchat do krmiva',
+    storageNote: 'Uchovávat v suchu a temnu, po otevření spotřebovat do 6 měs.'
+  });
+
+  registerSupplement({
+    id: 'canislab_imunovital',
+    brandId: 'canislab',
+    name: 'Imunovital',
+    roleLabel: 'multivitamin & imunita',
+    category: 'immunity-multivitamin',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'bf',
+    minAgeWeeks: 16,
+    packSizeUnits: 200,
+    packSizeLabel: '200 g',
+    dosing: {
+      mode: 'per_kg',
+      amountPerKg: 0.20,
+      unit: 'g',
+      decimals: 2,
+      measure: { name: 'lžičky', unitsPerMeasure: 4.0, formatter: 'default' },
+      ruleSummary: '1–2 g / 5 kg váhy denně (výchozí 1 g / 5 kg)'
+    },
+    nutrientsPerUnit: {
+      caG: 0.01239, pG: 0.01064,
+      vitAIu: 7.8, vitD3Iu: 0.73, vitEMg: 0.22, vitCMg: 0.162, biotinUg: 21.22,
+      znMg: 0.143, cuMg: 0.024, feMg: 0.006, mnMg: 0.03, iMg: 0.104, seUg: 1.0, epaDhaMg: 8
+    },
+    summaryText: 'Multivitamin s kelpou (jód 104 µg/g), beta-glukany 50 mg/g, colostrum a krill',
+    administrationNote: 'zamíchat do krmiva (nekombinovat s Imunovital Junior)',
+    storageNote: 'Uchovávat v suchu a temnu.'
+  });
+
+  registerSupplement({
+    id: 'canislab_movement',
+    brandId: 'canislab',
+    name: 'Movement',
+    roleLabel: 'kloubní výživa (od 9 měs.)',
+    category: 'joints',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'bf',
+    minAgeWeeks: 39,
+    packSizeUnits: 200,
+    packSizeLabel: '200 g',
+    dosing: {
+      mode: 'per_kg',
+      amountPerKg: 0.05,
+      unit: 'g',
+      decimals: 2,
+      measure: { name: 'odměrka', unitsPerMeasure: 1.0, formatter: 'scoopFraction' },
+      ruleSummary: '0,5–1 g / 10 kg denně · cykly 3 měs. + 1 měs. pauza (od 9 měs.)'
+    },
+    nutrientsPerUnit: { vitCMg: 40 },
+    summaryText: 'Glukosamin 400 mg/g, kolagen 270 mg/g, MSM 160 mg/g, chondroitin 100 mg/g, vit. C 40 mg/g',
+    administrationNote: 'od 9 měsíců věku, 3 měs. kůra / 1 měs. pauza',
+    storageNote: 'Uchovávat v suchu a temnu.'
+  });
+
+  registerSupplement({
+    id: 'canislab_hypermovement',
+    brandId: 'canislab',
+    name: 'Hypermovement',
+    roleLabel: 'intenzivní kloubní výživa (dospělí)',
+    category: 'joints',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'bf',
+    minAgeWeeks: 52,
+    packSizeUnits: 200,
+    packSizeLabel: '200 g',
+    dosing: {
+      mode: 'per_kg',
+      amountPerKg: 0.20,
+      unit: 'g',
+      decimals: 2,
+      measure: { name: 'odměrka', unitsPerMeasure: 1.0, formatter: 'scoopFraction' },
+      ruleSummary: '1 g / 5 kg váhy denně (pouze pro dospělé psy od 12 měs.)'
+    },
+    nutrientsPerUnit: { vitCMg: 20, mnMg: 1.0 },
+    summaryText: 'Kolagen, glukosamin, MSM, mušle, boswellia, kyselina hyaluronová, mangan 1 mg/g, vit. C 20 mg/g',
+    administrationNote: 'pouze pro dospělé psy (od 12 měsíců)',
+    storageNote: 'Uchovávat v suchu a temnu.'
+  });
+
+  registerSupplement({
+    id: 'canislab_probio_forte',
+    brandId: 'canislab',
+    name: 'Probio Forte',
+    roleLabel: 'probiotika & beta-glukan',
+    category: 'probiotics',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'bf',
+    minAgeWeeks: 8,
+    packSizeUnits: 150,
+    packSizeLabel: '150 g',
+    dosing: {
+      mode: 'weight_brackets',
+      brackets: [
+        { maxKg: 10, dose: 1.0 },
+        { maxKg: 25, dose: 2.0 },
+        { maxKg: 40, dose: 4.0 }
+      ],
+      unit: 'g',
+      decimals: 1,
+      measure: { name: 'odměrka', unitsPerMeasure: 1.0, formatter: 'scoopFraction' },
+      ruleSummary: '<10 kg: 1 g/den · cykly 3 měs. + 1 měs. pauza'
+    },
+    nutrientsPerUnit: {},
+    summaryText: 'Ultra stabilní probiotika, prebiotika (FOS, inulin) a čistý beta-glukan pro mikrobiom',
+    administrationNote: 'zamíchat do krmiva (neohřívat nad 30 °C)',
+    storageNote: 'Uchovávat v suchu a temnu, spotřebovat do 6 měs.'
+  });
+
+  registerSupplement({
+    id: 'canislab_omega_3_6',
+    brandId: 'canislab',
+    name: 'Omega 3+6 olej',
+    roleLabel: 'rybí, ostropestřcový & konopný olej',
+    category: 'omega-oil',
+    form: 'oil',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 8,
+    packSizeUnits: 250,
+    packSizeLabel: '250 ml',
+    dosing: {
+      mode: 'per_kg',
+      amountPerKg: 0.30,
+      unit: 'ml',
+      decimals: 1,
+      measure: { name: 'pumpičky', unitsPerMeasure: 1.5, formatter: 'default' },
+      ruleSummary: '3 ml / 10 kg denně (1 pumpička = 1,5 ml)'
+    },
+    nutrientsPerUnit: { kcal: 8.3, epaDhaMg: 210, vitEMg: 0.5 },
+    summaryText: 'EPA min. 14 %, DHA min. 9 % (≈ 210 mg/ml), ostropestřec & konopný olej, poměr Omega 6:3 = 3:1',
+    administrationNote: 'před použitím protřepat, nakapat na krmivo',
+    storageNote: 'Skladovat v temnu a chladu.'
+  });
+
+  registerSupplement({
+    id: 'canislab_kelpa',
+    brandId: 'canislab',
+    name: 'Kelpa (mořská řasa)',
+    roleLabel: 'zuby, dech & přírodní jód',
+    category: 'minerals',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 16,
+    packSizeUnits: 200,
+    packSizeLabel: '200 g',
+    dosing: {
+      mode: 'weight_brackets',
+      brackets: [
+        { maxKg: 5, dose: 0.5 },
+        { maxKg: 100, dose: 1.0 }
+      ],
+      unit: 'g',
+      decimals: 1,
+      measure: { name: 'odměrka', unitsPerMeasure: 1.0, formatter: 'scoopFraction' },
+      ruleSummary: 'do 5 kg: 0,5 g/den · nad 5 kg: 1 g/den (pozor na celkový jód)'
+    },
+    nutrientsPerUnit: { iMg: 0.70, feMg: 0.25, znMg: 0.05 },
+    summaryText: '100 % hnědá mořská řasa Ascophyllum nodosum · silný zdroj přírodního jódu (~700 µg/g)',
+    administrationNote: 'nasypat do krmiva a lehce zvlhčit; hlídat limit jódu',
+    storageNote: 'Uchovávat v suchu a uzavřeném obalu.'
+  });
+
+  registerSupplement({
+    id: 'canislab_hydrant',
+    brandId: 'canislab',
+    name: 'Hydrant',
+    roleLabel: 'elektrolyty & hydratace v zátěži',
+    category: 'hydration',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 12,
+    packSizeUnits: 200,
+    packSizeLabel: '200 g',
+    dosing: {
+      mode: 'fixed_daily',
+      fixedAmount: 4.0,
+      unit: 'g',
+      decimals: 1,
+      measure: { name: 'lžička', unitsPerMeasure: 4.0, formatter: 'default' },
+      ruleSummary: '1–2 lžičky do vody (5–10 ml/kg) v horku nebo před aktivitou'
+    },
+    nutrientsPerUnit: { kcal: 3.1, caG: 0.012, pG: 0.008 },
+    summaryText: 'Sušený hovězí vývar, elektrolyty (Na, K, Mg, Ca, P), pivovarské kvasnice, psyllium',
+    administrationNote: 'rozmíchat ve vodě 30–120 min před zátěží (nárazově)',
+    storageNote: 'Uchovávat v suchu.'
+  });
+
+  // --- YOGGIES ---
+  registerSupplement({
+    id: 'yoggies_lososovy_olej',
+    brandId: 'yoggies',
+    name: 'Yoggies Lososový olej',
+    roleLabel: 'omega-3 EPA+DHA, srst & imunita',
+    category: 'omega-oil',
+    form: 'oil',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 13,
+    packSizeUnits: 250,
+    packSizeLabel: '250 ml',
+    dosing: {
+      mode: 'per_kg',
+      amountPerKg: 0.60,
+      unit: 'ml',
+      decimals: 1,
+      measure: { name: 'lžičky', unitsPerMeasure: 5.0, formatter: 'default' },
+      ruleSummary: '0,6 ml / kg váhy denně (od 3 měsíců věku)'
+    },
+    nutrientsPerUnit: { kcal: 8.57, epaDhaMg: 60, vitAIu: 12, vitD3Iu: 1.5, vitEMg: 0.15 },
+    summaryText: '100 % za studena lisovaný lososový olej · 15 % Omega-3 (EPA+DHA 6,5 %), přirozené vit. A, D, E',
+    administrationNote: 'protřepat a podávat při pokojové teplotě na krmivo',
+    storageNote: 'Skladovat v temnu a suchu.'
+  });
+
+  registerSupplement({
+    id: 'yoggies_dogprobio',
+    brandId: 'yoggies',
+    name: 'Yoggies DogProBio',
+    roleLabel: 'probiotika & prebiotika (4 kmeny)',
+    category: 'probiotics',
+    form: 'sachet',
+    enabledByDefault: false,
+    mealTiming: 'bf',
+    minAgeWeeks: 8,
+    packSizeUnits: 13,
+    packSizeLabel: '13 sáčků (130 g)',
+    dosing: {
+      mode: 'fixed_daily',
+      fixedAmount: 1,
+      unit: 'sáček',
+      decimals: 0,
+      ruleSummary: '1 sáček denně (3 dny akutní + 10 dní průběžná kůra)'
+    },
+    nutrientsPerUnit: {},
+    summaryText: '4 probiotické kmeny (Enterococcus, Saccharomyces, Lactobacillus, Bifidobacterium) + inulin',
+    administrationNote: 'rozmíchat ve vlažné vodě/krmivu (max. 30 °C)',
+    storageNote: 'Nevystavovat teplotě nad 30 °C.'
+  });
+
+  registerSupplement({
+    id: 'yoggies_mineraly',
+    brandId: 'yoggies',
+    name: 'Yoggies Minerály (peletky)',
+    roleLabel: 'minerální komplex (od 1 roku)',
+    category: 'minerals',
+    form: 'pellets',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 52,
+    packSizeUnits: 400,
+    packSizeLabel: '400 g',
+    dosing: {
+      mode: 'weight_brackets',
+      brackets: [
+        { maxKg: 10, dose: 5.0 },
+        { maxKg: 20, dose: 10.0 },
+        { maxKg: 40, dose: 15.0 }
+      ],
+      unit: 'g',
+      decimals: 1,
+      ruleSummary: 'do 10 kg: 5 g/den · určeno až od 1 roku věku (není pro štěňata)'
+    },
+    nutrientsPerUnit: { caG: 0.14, pG: 0.065, kcal: 2.6 },
+    summaryText: 'Lyofilizovaný protein z telecích kostí, slávka zelenoústá, řepkový olej a křemelina',
+    administrationNote: 'pouze pro dospělé psy (od 12 měsíců)',
+    storageNote: 'Uchovávat v suchu.'
+  });
+
+  registerSupplement({
+    id: 'yoggies_lithotamnium',
+    brandId: 'yoggies',
+    name: 'Yoggies Vápník z řas (Lithotamnium)',
+    roleLabel: 'přírodní vápník (32 % Ca · k BARF/vařené)',
+    category: 'minerals',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 8,
+    packSizeUnits: 500,
+    packSizeLabel: '500 g',
+    dosing: {
+      mode: 'per_kg',
+      amountPerKg: 0.10,
+      unit: 'g',
+      decimals: 2,
+      measure: { name: 'odměrka', unitsPerMeasure: 1.0, formatter: 'scoopFraction' },
+      ruleSummary: '0,5 g / 5 kg k nekompletní stravě (pozor na nadbytek Ca u granulí!)'
+    },
+    nutrientsPerUnit: { caG: 0.32, iMg: 0.03 },
+    summaryText: '100 % zvápenatělá mořská řasa Lithothamnium calcareum (32 % Ca, 2,2 % Mg) pro vyrovnání Ca:P',
+    administrationNote: 'používat jen při deficitu Ca (např. čistá svalovina/vařená strava)',
+    storageNote: 'Uchovávat v suchu.'
+  });
+
+  registerSupplement({
+    id: 'yoggies_biotin_plus',
+    brandId: 'yoggies',
+    name: 'Yoggies Biotin Plus (peletky)',
+    roleLabel: 'kůže, srst & drápy',
+    category: 'skin-coat',
+    form: 'pellets',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 12,
+    packSizeUnits: 400,
+    packSizeLabel: '400 g',
+    dosing: {
+      mode: 'weight_brackets',
+      brackets: [
+        { maxKg: 10, dose: 3.0 },
+        { maxKg: 20, dose: 6.0 },
+        { maxKg: 30, dose: 10.0 }
+      ],
+      unit: 'g',
+      decimals: 1,
+      measure: { name: 'odměrky', unitsPerMeasure: 10.0, formatter: 'scoopFraction' },
+      ruleSummary: 'do 10 kg: ¼–½ odměrky (≈ 3 g) denně'
+    },
+    nutrientsPerUnit: { biotinUg: 150, znMg: 1.5, iMg: 0.04, kcal: 3.0 },
+    summaryText: 'Biotin (vit. B7), pivovarské kvasnice, mořská řasa, za studena lisované oleje a bylinky',
+    administrationNote: 'přimíchat do krmiva (ideální v období línání)',
+    storageNote: 'Uchovávat v suchu a temnu.'
+  });
+
+  registerSupplement({
+    id: 'yoggies_pivovarske_kvasnice',
+    brandId: 'yoggies',
+    name: 'Yoggies Pivovarské kvasnice',
+    roleLabel: 'vitamíny skupiny B & apetit',
+    category: 'skin-coat',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 10,
+    packSizeUnits: 500,
+    packSizeLabel: '500 g',
+    dosing: {
+      mode: 'weight_brackets',
+      brackets: [
+        { maxKg: 10, dose: 2.0 },
+        { maxKg: 20, dose: 4.0 },
+        { maxKg: 40, dose: 6.0 }
+      ],
+      unit: 'g',
+      decimals: 1,
+      measure: { name: 'lžičky', unitsPerMeasure: 2.5, formatter: 'default' },
+      ruleSummary: 'do 10 kg: ½–1 lžička (≈ 2 g) denně'
+    },
+    nutrientsPerUnit: { kcal: 3.3, znMg: 0.08, seUg: 1.0, biotinUg: 0.8 },
+    summaryText: '100 % sušené kvasnice Saccharomyces cerevisiae · přirozený zdroj vitamínů B2–B12 a aminokyselin',
+    administrationNote: 'nasypat na krmivo (podporuje chuť k jídlu a srst)',
+    storageNote: 'Uchovávat v suchu.'
+  });
+
+  registerSupplement({
+    id: 'yoggies_krill',
+    brandId: 'yoggies',
+    name: 'Yoggies Krill (moučka)',
+    roleLabel: 'omega-3 fosfolipidy & astaxanthin',
+    category: 'omega-oil',
+    form: 'powder',
+    enabledByDefault: false,
+    mealTiming: 'dn',
+    minAgeWeeks: 12,
+    packSizeUnits: 200,
+    packSizeLabel: '200 g',
+    dosing: {
+      mode: 'weight_brackets',
+      brackets: [
+        { maxKg: 10, dose: 2.0 },
+        { maxKg: 25, dose: 4.0 },
+        { maxKg: 50, dose: 6.0 }
+      ],
+      unit: 'g',
+      decimals: 1,
+      ruleSummary: 'do 10 kg: 2 g/den'
+    },
+    nutrientsPerUnit: { kcal: 4.2, epaDhaMg: 45, caG: 0.015, pG: 0.012 },
+    summaryText: 'Antarktický krill (Euphausia superba) · vysoce vstřebatelné omega-3 fosfolipidy a astaxanthin',
+    administrationNote: 'zamíchat do krmiva',
+    storageNote: 'Uchovávat v chladu a temnu.'
+  });
+
+  registerSupplement({
+    id: 'yoggies_klouby',
+    brandId: 'yoggies',
+    name: 'Yoggies Pro zdravé klouby (peletky)',
+    roleLabel: 'extrakt ze slávky zelenoústé',
+    category: 'joints',
+    form: 'pellets',
+    enabledByDefault: false,
+    mealTiming: 'bf',
+    minAgeWeeks: 12,
+    packSizeUnits: 500,
+    packSizeLabel: '500 g',
+    dosing: {
+      mode: 'weight_brackets',
+      brackets: [
+        { maxKg: 10, dose: 2.5 },
+        { maxKg: 20, dose: 5.0 },
+        { maxKg: 40, dose: 10.0 }
+      ],
+      unit: 'g',
+      decimals: 1,
+      measure: { name: 'odměrky', unitsPerMeasure: 10.0, formatter: 'scoopFraction' },
+      ruleSummary: 'do 10 kg: ¼ odměrky (≈ 2,5 g) denně'
+    },
+    nutrientsPerUnit: { kcal: 2.9, epaDhaMg: 15, mnMg: 0.15 },
+    summaryText: 'Extrakt ze slávky zelenoústé (Perna canaliculus), chondroitin, glukosamin a probiotika',
+    administrationNote: 'přimíchat do krmiva (nekombinovat s Movement Junior)',
+    storageNote: 'Uchovávat v suchu.'
   });
 
   /* ==========================================================================

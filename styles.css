@@ -1268,6 +1268,478 @@ details.methodology[open] .chevron-icon {
   opacity: 1;
 }
 
+/* Supplements Header Actions */
+.supplements-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.other-meal-note {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Pantry: Pack Duration & 48h Open Freshness Timer */
+.pantry-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pantry-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pantry-label {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.pantry-result {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pack-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pack-pill {
+  padding: 5px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.pack-pill:hover {
+  border-color: var(--border-strong);
+}
+
+.pack-pill.active {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid-border);
+  color: #ffffff;
+}
+
+.pantry-divider {
+  height: 1px;
+  background: var(--border);
+}
+
+.freshness-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.freshness-empty {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.freshness-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.freshness-item.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+
+.freshness-item.expired {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+
+.freshness-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.freshness-name {
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.freshness-meta {
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.freshness-item.warn .freshness-meta {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.freshness-item.expired .freshness-meta {
+  color: var(--danger-text);
+  font-weight: 650;
+}
+
+/* Micronutrients Panel (FEDIAF 2025) */
+.micro-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.micro-summary {
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.micro-summary::-webkit-details-marker {
+  display: none;
+}
+
+.micro-summary-title {
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--ink-secondary);
+}
+
+.micro-summary-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.micro-summary-badge {
+  font-size: 0.71rem;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  border: 1px solid var(--ok-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-summary-badge.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-color: var(--warn-border);
+}
+
+.micro-summary-badge.danger {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border-color: var(--danger-border);
+}
+
+.micro-details[open] .chevron-icon {
+  transform: rotate(180deg);
+}
+
+.micro-body {
+  border-top: 1px solid var(--border);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface);
+}
+
+.micro-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.micro-alerts:empty {
+  display: none;
+}
+
+.micro-alert-item {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-text);
+  line-height: 1.4;
+}
+
+.micro-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.micro-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.micro-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.micro-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.micro-val {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.micro-val-supp {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.71rem;
+  margin-left: 4px;
+}
+
+.micro-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.micro-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ok-dot);
+  transition: width 0.2s ease;
+}
+
+.micro-bar-fill.low {
+  background: var(--warn-dot);
+}
+
+.micro-bar-fill.high {
+  background: var(--danger-dot);
+}
+
+.micro-row-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.69rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.micro-footnote {
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+/* Native Supplements Settings Dialog */
+dialog.supp-dialog {
+  margin: auto;
+  width: min(94vw, 620px);
+  max-height: 86dvh;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+dialog.supp-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+.dialog-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 86dvh;
+}
+
+.dialog-header {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dialog-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dialog-sub {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.dialog-filters {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dialog-brand-tabs {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.dialog-list {
+  padding: 14px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.supp-setting-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.supp-setting-item.active {
+  background: var(--surface);
+  border-color: var(--accent-border);
+}
+
+.supp-setting-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.supp-setting-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  margin-bottom: 0;
+  flex: 1;
+}
+
+.supp-setting-check input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  cursor: pointer;
+  accent-color: var(--accent-solid);
+}
+
+.supp-setting-title {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--ink);
+  display: block;
+}
+
+.supp-setting-meta {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.supp-setting-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.supp-timing-select {
+  width: auto;
+  padding: 5px 28px 5px 9px;
+  font-size: 0.76rem;
+  border-radius: var(--radius-xs);
+}
+
+.supp-age-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1px solid var(--warn-border);
+  white-space: nowrap;
+}
+
+.dialog-footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-subtle);
+}
+
 /* ==========================================================================
  * RESPONSIVE BREAKPOINTS (Mobile -> Tablet -> Desktop)
  * ========================================================================== */
