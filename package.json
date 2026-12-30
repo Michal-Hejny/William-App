@@ -1,0 +1,21 @@
+{
+  "name": "william-app",
+  "version": "2.0.0",
+  "description": "Samostatná cloudová aplikace pro krmnou dávku, růst a VetKartu psa",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "build": "esbuild js/cloud-client.js --bundle --format=iife --target=es2020 --outfile=dist/cloud-client.js --minify",
+    "lint:rules": "eslint firestore.rules",
+    "test": "node test/verify.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "0.0.2",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.0.0",
+    "firebase": "^11.4.0"
+  }
+}

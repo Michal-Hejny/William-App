@@ -1,0 +1,1172 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: /app_meta/{metaId} (only metaId == 'bootstrap')
+//   - initialized: bool (required, must be true)
+//   - creatorId: string (required, immutable, <= 128 chars, == request.auth.uid on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//
+// Collection: /catalog_brands/{brandId}
+//   - id: string (required, immutable, == brandId, <= 80 chars, ^[a-zA-Z0-9_-]+$)
+//   - kind: string (required, immutable, enum: 'food' | 'supplement')
+//   - name: string (required, 1..100 chars)
+//   - country: string (optional, <= 80 chars)
+//   - website: string (optional, <= 300 chars, '' or https://)
+//   - qualityTier: string (optional, enum food tiers or 'supplement'; must match kind)
+//   - qualityLabel: string (optional, <= 120 chars)
+//   - enabled: bool (required)
+//   - creatorId: string (required, immutable, <= 128 chars, == request.auth.uid on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Collection: /catalog_foods/{foodId}
+//   - id: string (required, immutable, == foodId, != 'none', <= 100 chars, ^[a-zA-Z0-9_-]+$)
+//   - brandId: string (required, <= 80 chars, must reference existing catalog_brands doc with kind == 'food')
+//   - role: string (required, immutable, enum: 'base' | 'topper')
+//   - groupKey: string (optional, <= 60 chars)
+//   - groupLabel: string (optional, <= 120 chars)
+//   - category: string (optional, <= 60 chars)
+//   - name: string (required, 1..160 chars)
+//   - shortName: string | null (optional, <= 120 chars)
+//   - unit: string | null (optional, <= 16 chars)
+//   - kcal: number (required, 0..1500; strictly > 0 when role == 'base')
+//   - caPct: number (required, 0..100)
+//   - pPct: number (required, 0..100)
+//   - proteinPct: number | null (optional, 0..100)
+//   - fatPct: number | null (optional, 0..100)
+//   - vitD3IuPerKg: number | null (optional, 0..100000)
+//   - micronutrientsPerKg: map (optional, exact 12 allowed keys, values null or 0..10000000)
+//   - packSizesG: list (optional, 0..12 numbers each 1..100000)
+//   - openShelfLifeHours: number | null (optional, 1..8760 when non-null)
+//   - maxKcalShare: number | null (optional, 0..1)
+//   - maxDailyPerKg: number | null (optional, 0..500)
+//   - hasLiveProbiotics: bool (optional)
+//   - hasPuppyTraceMineralNorm: bool (optional)
+//   - isCooked: bool (optional)
+//   - highFat: bool (optional)
+//   - minRecommendedAgeWeeks: number | null (optional, 0..520)
+//   - notes: string (optional, <= 600 chars)
+//   - derivedFromBaseId: string | null (optional, valid ID <= 100 chars when non-null)
+//   - creatorId: string (required, immutable, <= 128 chars, == request.auth.uid on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Collection: /catalog_supplements/{suppId}
+//   - id: string (required, immutable, == suppId, <= 100 chars, ^[a-zA-Z0-9_-]+$)
+//   - brandId: string (required, <= 80 chars, must reference existing catalog_brands doc with kind == 'supplement')
+//   - name: string (required, 1..140 chars)
+//   - legacyCheckKey: string | null (optional, <= 40 chars)
+//   - roleLabel: string (optional, <= 120 chars)
+//   - category: string (optional, <= 60 chars)
+//   - form: string (optional, <= 60 chars)
+//   - enabledByDefault: bool (optional)
+//   - mealTiming: string (required, enum: 'bf' | 'dn' | 'both_equal' | 'both_proportional')
+//   - minAgeWeeks: number | null (optional, 0..520)
+//   - maxAgeWeeks: number | null (optional, 0..1500; >= minAgeWeeks when both numeric)
+//   - packSizeUnits: number | null (optional, 0..100000)
+//   - packSizeLabel: string (optional, <= 60 chars)
+//   - dosing: map (required, mode-validated schema, int decimals 0..4, brackets 1..8, exact measure keys)
+//   - nutrientsPerUnit: map (required, exact 15 allowed keys, values null or 0..10000000)
+//   - summaryText: string (optional, <= 400 chars)
+//   - administrationNote: string (optional, <= 300 chars)
+//   - storageNote: string (optional, <= 300 chars)
+//   - creatorId: string (required, immutable, <= 128 chars, == request.auth.uid on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Collection: /dogs/{dogId}
+//   - id: string (required, immutable, == dogId, <= 80 chars, ^[a-zA-Z0-9_-]+$)
+//   - name: string (required, 1..100 chars)
+//   - breed: string (optional, <= 120 chars)
+//   - sex: string (required, enum: 'male' | 'female')
+//   - neutered: bool (required)
+//   - birthDate: string (required, YYYY-MM-DD with valid month 01-12 and day 01-31)
+//   - targetAdultKg: number (required, 0..90)
+//   - activityLevel: string (required, enum: 'puppy_standard' | 'adult_normal' | 'adult_active' | 'adult_senior')
+//   - coatColor: string (optional, <= 80 chars)
+//   - distinguishingMarks: string (optional, <= 180 chars)
+//   - chipNumber: string (optional, <= 40 chars)
+//   - chipDate: string (optional, '' or YYYY-MM-DD)
+//   - chipLocation: string (optional, <= 100 chars)
+//   - passportNumber: string (optional, <= 60 chars)
+//   - passportIssuer: string (optional, <= 140 chars)
+//   - registrationNote: string (optional, <= 180 chars)
+//   - vet: map (required, allowed keys: clinicName, doctorName, phone, address, notes)
+//   - vetEdited: bool (optional)
+//   - emergencyContacts: list (required, 0..2 maps with exact keys: name, role, phone)
+//   - careNotes: map (required, allowed keys: allergens, reactionNotes, dietRestrictions, temperament)
+//   - feeding: map (required, bounded 16-key feeding configuration; diff-guarded on update)
+//   - ownerId: string (required, immutable, <= 128 chars, == request.auth.uid on create)
+//   - memberIds: list (required, 1..20 unique UID strings 1..128 chars, == [auth.uid] on create, includes ownerId)
+//   - joinPolicy: string (required, enum: 'all_authenticated' | 'invite_only'; 'all_authenticated' admin-only)
+//   - invitedEmails: list (required, always empty [] — invites live in /dog_invites)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Collection: /dog_invites/{inviteId} (inviteId == dogId + ':' + email)
+//   - id: string (required, == inviteId, 7..220 chars)
+//   - dogId: string (required, <= 80 chars, ^[a-zA-Z0-9_-]+$, must exist in /dogs with joinPolicy == 'invite_only')
+//   - dogName: string (required, 1..100 chars, == parent dog name)
+//   - email: string (required, 6..120 chars, strict lowercase email regex)
+//   - ownerId: string (required, 1..128 chars, == parent dog ownerId)
+//   - createdAt: timestamp (required, == request.time)
+//
+// Subcollection: /dogs/{dogId}/weighings/{weighingId}
+//   - id: string (required, immutable, == weighingId, <= 80 chars, ^[a-zA-Z0-9_-]+$)
+//   - dogId: string (required, immutable, == dogId, <= 80 chars)
+//   - date: string (required, YYYY-MM-DD)
+//   - weight: number (required, 0.1..150)
+//   - note: string (required, <= 140 chars)
+//   - createdBy: string (required, immutable, <= 128 chars, == request.auth.uid on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// Subcollection: /dogs/{dogId}/vet_records/{recordId}
+//   - id: string (required, immutable, == recordId, <= 80 chars, ^[a-zA-Z0-9_-]+$)
+//   - dogId: string (required, immutable, == dogId, <= 80 chars)
+//   - recordType: string (required, immutable, enum: 'vaccinations' | 'dewormings' | 'medications' | 'vetVisits')
+//   - title: string (required, 1..140 chars)
+//   - product: string (optional, <= 120 chars)
+//   - subtype: string (optional, enum: '' | 'deworming' | 'ectoparasites')
+//   - batch: string (optional, <= 40 chars)
+//   - date: string (required, YYYY-MM-DD)
+//   - nextDate: string (optional, '' or YYYY-MM-DD)
+//   - vetName: string (optional, <= 140 chars)
+//   - purpose: string (optional, <= 140 chars)
+//   - dosage: string (optional, <= 120 chars)
+//   - weightKg: number | null (optional, 0.1..150)
+//   - active: bool (optional)
+//   - note: string (optional, <= 800 chars)
+//   - createdBy: string (required, immutable, <= 128 chars, == request.auth.uid on create)
+//   - createdAt: timestamp (required, immutable, == request.time on create)
+//   - updatedAt: timestamp (required, == request.time)
+//
+// ===============================================================
+// Access Matrix
+// ===============================================================
+//
+// All operations across all collections require verified email (isVerifiedEmail()).
+// Bootstrapped Admin: tvormoudre@gmail.com (case-insensitive, email_verified == true).
+//
+// /app_meta/bootstrap
+//   - get: verified users
+//   - list: denied
+//   - create: admin only, once (!exists), initialized == true, creatorId == auth.uid, createdAt == request.time
+//   - update, delete: denied
+//
+// /catalog_brands/{brandId}
+//   - get, list: verified users
+//   - create: verified users (reserved IDs 'yoggies', 'canislab', 'supp_yoggies' require admin)
+//   - update: creator or admin (id, kind, creatorId, createdAt immutable; updatedAt == request.time)
+//   - delete: creator or admin
+//
+// /catalog_foods/{foodId}, /catalog_supplements/{suppId}
+//   - get, list: verified users
+//   - create: verified users (brandId must exist in /catalog_brands with matching kind)
+//   - update: creator or admin (id, creatorId, createdAt immutable; role immutable on foods; brandId kind verified)
+//   - delete: creator or admin
+//
+// /dogs/{dogId}
+//   - get, list: verified users matching admin, joinPolicy == 'all_authenticated',
+//                ownerId == auth.uid, or auth.uid in memberIds
+//   - create: verified users (dog-william and joinPolicy == 'all_authenticated' require admin;
+//             invitedEmails must be []; memberIds == [auth.uid]; createdAt/updatedAt == request.time)
+//   - update (split to avoid 1,000-expression limit):
+//       (a) standalone self-join: all_authenticated, or invite_only with matching /dog_invites/${dogId}:${email}
+//           (dogId, email, ownerId verified and atomically deleted via !existsAfter);
+//           mutable -> memberIds (+only auth.uid, unique, <= 20), updatedAt == request.time
+//       (b) member or owner: mutable -> diff-validated profile & feeding fields, updatedAt == request.time;
+//           immutable -> id, ownerId, memberIds, joinPolicy, invitedEmails, createdAt
+//       (c) owner or admin: mutable -> diff-validated profile, feeding, memberIds, joinPolicy, updatedAt == request.time;
+//           immutable -> id, ownerId, createdAt; invitedEmails stays [];
+//           setting all_authenticated requires admin;
+//           transitioning all_authenticated -> invite_only requires memberIds == [resource.data.ownerId]
+//   - delete: owner or admin
+//
+// /dog_invites/{inviteId}
+//   - get, list: verified admin, invite ownerId, or matching verified lowercase email
+//   - create: verified parent dog owner or admin (inviteId == dogId + ':' + email, ownerId == dog.ownerId,
+//             dogName == dog.name, dog.joinPolicy == 'invite_only', createdAt == request.time)
+//   - update: denied
+//   - delete: verified admin, invite ownerId, matching verified lowercase email, or current parent dog owner
+//
+// /dogs/{dogId}/weighings/{weighingId}, /dogs/{dogId}/vet_records/{recordId}
+//   - get, list, update, delete: verified parent dog member, owner, or admin (parent dog must exist)
+//   - create: verified parent dog member, owner, or admin (or atomic batch creation with a new parent dog
+//             via !exists && existsAfter && getAfter.data.ownerId == auth.uid)
+//   - immutable on update: weighings [id, dogId, createdBy, createdAt];
+//                          vet_records [id, dogId, recordType, createdBy, createdAt]
+//
+// All other paths: denied.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Validation Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isAuthenticated()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') is string
+        && request.auth.token.get('email', '').size() >= 6;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail()
+        && request.auth.token.email.lower() == 'tvormoudre@gmail.com';
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidNullableString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || isValidString(data[field], 0, maxLen);
+    }
+
+    function isValidId(val, maxLen) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= maxLen
+        && val.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidNumberRange(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidNullableNumberRange(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null || isValidNumberRange(data[field], minVal, maxVal);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    // Validates YYYY-MM-DD with month 01-12 and day 01-31 (full calendar check runs client-side).
+    function isValidIsoDate(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isValidOptionalIsoDate(val) {
+      return val is string && (val == '' || isValidIsoDate(val));
+    }
+
+    function isValidUrlOrEmpty(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (val == '' || val.matches('^https://[a-zA-Z0-9].*'));
+    }
+
+    function isValidInviteEmail(email) {
+      return email is string
+        && email.size() >= 6
+        && email.size() <= 120
+        && email.matches('^[a-z0-9]([a-z0-9._%+-]*[a-z0-9])?@[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)*[.][a-z]{2,24}$')
+        && !email.matches('.*[.][.].*');
+    }
+
+    function isUniqueBoundedList(listVal, maxLen) {
+      return listVal is list
+        && listVal.size() <= maxLen
+        && listVal.toSet().size() == listVal.size();
+    }
+
+    // ===============================================================
+    // Unrolled Element & Entry Validators
+    // ===============================================================
+
+    function isValidMemberIds(listVal) {
+      return isUniqueBoundedList(listVal, 20)
+        && listVal.size() >= 1
+        && (listVal.size() <= 0 || isValidString(listVal[0], 1, 128))
+        && (listVal.size() <= 1 || isValidString(listVal[1], 1, 128))
+        && (listVal.size() <= 2 || isValidString(listVal[2], 1, 128))
+        && (listVal.size() <= 3 || isValidString(listVal[3], 1, 128))
+        && (listVal.size() <= 4 || isValidString(listVal[4], 1, 128))
+        && (listVal.size() <= 5 || isValidString(listVal[5], 1, 128))
+        && (listVal.size() <= 6 || isValidString(listVal[6], 1, 128))
+        && (listVal.size() <= 7 || isValidString(listVal[7], 1, 128))
+        && (listVal.size() <= 8 || isValidString(listVal[8], 1, 128))
+        && (listVal.size() <= 9 || isValidString(listVal[9], 1, 128))
+        && (listVal.size() <= 10 || isValidString(listVal[10], 1, 128))
+        && (listVal.size() <= 11 || isValidString(listVal[11], 1, 128))
+        && (listVal.size() <= 12 || isValidString(listVal[12], 1, 128))
+        && (listVal.size() <= 13 || isValidString(listVal[13], 1, 128))
+        && (listVal.size() <= 14 || isValidString(listVal[14], 1, 128))
+        && (listVal.size() <= 15 || isValidString(listVal[15], 1, 128))
+        && (listVal.size() <= 16 || isValidString(listVal[16], 1, 128))
+        && (listVal.size() <= 17 || isValidString(listVal[17], 1, 128))
+        && (listVal.size() <= 18 || isValidString(listVal[18], 1, 128))
+        && (listVal.size() <= 19 || isValidString(listVal[19], 1, 128));
+    }
+
+    function isValidPackSizesG(sizes) {
+      return sizes is list
+        && sizes.size() <= 12
+        && (sizes.size() <= 0 || isValidNumberRange(sizes[0], 1, 100000))
+        && (sizes.size() <= 1 || isValidNumberRange(sizes[1], 1, 100000))
+        && (sizes.size() <= 2 || isValidNumberRange(sizes[2], 1, 100000))
+        && (sizes.size() <= 3 || isValidNumberRange(sizes[3], 1, 100000))
+        && (sizes.size() <= 4 || isValidNumberRange(sizes[4], 1, 100000))
+        && (sizes.size() <= 5 || isValidNumberRange(sizes[5], 1, 100000))
+        && (sizes.size() <= 6 || isValidNumberRange(sizes[6], 1, 100000))
+        && (sizes.size() <= 7 || isValidNumberRange(sizes[7], 1, 100000))
+        && (sizes.size() <= 8 || isValidNumberRange(sizes[8], 1, 100000))
+        && (sizes.size() <= 9 || isValidNumberRange(sizes[9], 1, 100000))
+        && (sizes.size() <= 10 || isValidNumberRange(sizes[10], 1, 100000))
+        && (sizes.size() <= 11 || isValidNumberRange(sizes[11], 1, 100000));
+    }
+
+    function isValidDoseBracket(b) {
+      return b is map
+        && hasOnlyAllowedFields(b, ['maxKg', 'dose'])
+        && hasRequiredFields(b, ['maxKg', 'dose'])
+        && isValidNumberRange(b.maxKg, 0.0001, 500)
+        && isValidNumberRange(b.dose, 0.0001, 10000);
+    }
+
+    function isValidDoseBrackets(brackets) {
+      return brackets is list
+        && brackets.size() >= 1
+        && brackets.size() <= 8
+        && (brackets.size() <= 0 || isValidDoseBracket(brackets[0]))
+        && (brackets.size() <= 1 || isValidDoseBracket(brackets[1]))
+        && (brackets.size() <= 2 || isValidDoseBracket(brackets[2]))
+        && (brackets.size() <= 3 || isValidDoseBracket(brackets[3]))
+        && (brackets.size() <= 4 || isValidDoseBracket(brackets[4]))
+        && (brackets.size() <= 5 || isValidDoseBracket(brackets[5]))
+        && (brackets.size() <= 6 || isValidDoseBracket(brackets[6]))
+        && (brackets.size() <= 7 || isValidDoseBracket(brackets[7]));
+    }
+
+    function isValidAllowedBrands(brands) {
+      return brands is list
+        && brands.size() <= 15
+        && (brands.size() <= 0 || isValidString(brands[0], 1, 80))
+        && (brands.size() <= 1 || isValidString(brands[1], 1, 80))
+        && (brands.size() <= 2 || isValidString(brands[2], 1, 80))
+        && (brands.size() <= 3 || isValidString(brands[3], 1, 80))
+        && (brands.size() <= 4 || isValidString(brands[4], 1, 80))
+        && (brands.size() <= 5 || isValidString(brands[5], 1, 80))
+        && (brands.size() <= 6 || isValidString(brands[6], 1, 80))
+        && (brands.size() <= 7 || isValidString(brands[7], 1, 80))
+        && (brands.size() <= 8 || isValidString(brands[8], 1, 80))
+        && (brands.size() <= 9 || isValidString(brands[9], 1, 80))
+        && (brands.size() <= 10 || isValidString(brands[10], 1, 80))
+        && (brands.size() <= 11 || isValidString(brands[11], 1, 80))
+        && (brands.size() <= 12 || isValidString(brands[12], 1, 80))
+        && (brands.size() <= 13 || isValidString(brands[13], 1, 80))
+        && (brands.size() <= 14 || isValidString(brands[14], 1, 80));
+    }
+
+    // Bounded map validators: values().hasOnly() and keys().join(',').size() <= 2524
+    // validate 100% of entries in O(1) expressions (stops 1MB key-DoS and stays under 1,000 expr).
+    function isValidBoolMap25(m) {
+      return m is map
+        && m.size() <= 25
+        && !('' in m)
+        && m.values().hasOnly([true, false])
+        && (m.size() == 0 || m.keys().join(',').size() <= 2524);
+    }
+
+    function isValidSuppTimingMap25(m) {
+      return m is map
+        && m.size() <= 25
+        && !('' in m)
+        && m.values().hasOnly(['bf', 'dn', 'both_equal', 'both_proportional'])
+        && (m.size() == 0 || m.keys().join(',').size() <= 2524);
+    }
+
+    function isValidPackSizeValue(vals, idx) {
+      return vals.size() <= idx || isValidNumberRange(vals[idx], 1, 100000);
+    }
+
+    function isValidPackSizeValues25(vals) {
+      return isValidPackSizeValue(vals, 0)
+        && isValidPackSizeValue(vals, 1)
+        && isValidPackSizeValue(vals, 2)
+        && isValidPackSizeValue(vals, 3)
+        && isValidPackSizeValue(vals, 4)
+        && isValidPackSizeValue(vals, 5)
+        && isValidPackSizeValue(vals, 6)
+        && isValidPackSizeValue(vals, 7)
+        && isValidPackSizeValue(vals, 8)
+        && isValidPackSizeValue(vals, 9)
+        && isValidPackSizeValue(vals, 10)
+        && isValidPackSizeValue(vals, 11)
+        && isValidPackSizeValue(vals, 12)
+        && isValidPackSizeValue(vals, 13)
+        && isValidPackSizeValue(vals, 14)
+        && isValidPackSizeValue(vals, 15)
+        && isValidPackSizeValue(vals, 16)
+        && isValidPackSizeValue(vals, 17)
+        && isValidPackSizeValue(vals, 18)
+        && isValidPackSizeValue(vals, 19)
+        && isValidPackSizeValue(vals, 20)
+        && isValidPackSizeValue(vals, 21)
+        && isValidPackSizeValue(vals, 22)
+        && isValidPackSizeValue(vals, 23)
+        && isValidPackSizeValue(vals, 24);
+    }
+
+    function isValidPackSizeMap25(m) {
+      return m is map
+        && m.size() <= 25
+        && !('' in m)
+        && (m.size() == 0 || (m.keys().join(',').size() <= 2524 && isValidPackSizeValues25(m.values())));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidAppBootstrap(data) {
+      return hasOnlyAllowedFields(data, ['initialized', 'creatorId', 'createdAt'])
+        && hasRequiredFields(data, ['initialized', 'creatorId', 'createdAt'])
+        && data.initialized == true
+        && isValidString(data.creatorId, 1, 128)
+        && data.createdAt == request.time;
+    }
+
+    function isValidCatalogBrand(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'kind', 'name', 'country', 'website', 'qualityTier',
+          'qualityLabel', 'enabled', 'creatorId', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['id', 'kind', 'name', 'enabled', 'creatorId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id, 80)
+        && data.kind in ['food', 'supplement']
+        && isValidString(data.name, 1, 100)
+        && isValidOptionalString(data, 'country', 0, 80)
+        && (!('website' in data) || isValidUrlOrEmpty(data.website, 300))
+        && (!('qualityTier' in data) || (
+          data.qualityTier in [
+            'cold-pressed-natural', 'human-grade-cooked', 'holistic-superpremium',
+            'freeze-dried-raw', 'complete-wet-natural', 'raw-barf', 'supplement'
+          ]
+          && (
+            (data.kind == 'supplement' && data.qualityTier == 'supplement')
+            || (data.kind == 'food' && data.qualityTier != 'supplement')
+          )
+        ))
+        && isValidOptionalString(data, 'qualityLabel', 0, 120)
+        && data.enabled is bool
+        && isValidString(data.creatorId, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMicronutrientsPerKg(m) {
+      return m is map
+        && hasOnlyAllowedFields(m, [
+          'vitAIu', 'vitD3Iu', 'vitEMg', 'vitCMg', 'biotinUg',
+          'znMg', 'cuMg', 'feMg', 'mnMg', 'iMg', 'seUg', 'epaDhaMg'
+        ])
+        && isValidNullableNumberRange(m, 'vitAIu', 0, 10000000)
+        && isValidNullableNumberRange(m, 'vitD3Iu', 0, 10000000)
+        && isValidNullableNumberRange(m, 'vitEMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'vitCMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'biotinUg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'znMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'cuMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'feMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'mnMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'iMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'seUg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'epaDhaMg', 0, 10000000);
+    }
+
+    function isValidCatalogFood(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'brandId', 'role', 'groupKey', 'groupLabel', 'category',
+          'name', 'shortName', 'unit', 'kcal', 'caPct', 'pPct', 'proteinPct',
+          'fatPct', 'vitD3IuPerKg', 'micronutrientsPerKg', 'packSizesG',
+          'openShelfLifeHours', 'maxKcalShare', 'maxDailyPerKg',
+          'hasLiveProbiotics', 'hasPuppyTraceMineralNorm', 'isCooked',
+          'highFat', 'minRecommendedAgeWeeks', 'notes', 'derivedFromBaseId',
+          'creatorId', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'brandId', 'role', 'name', 'kcal', 'caPct', 'pPct',
+          'creatorId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id, 100)
+        && data.id != 'none'
+        && isValidId(data.brandId, 80)
+        && data.role in ['base', 'topper']
+        && isValidOptionalString(data, 'groupKey', 0, 60)
+        && isValidOptionalString(data, 'groupLabel', 0, 120)
+        && isValidOptionalString(data, 'category', 0, 60)
+        && isValidString(data.name, 1, 160)
+        && isValidNullableString(data, 'shortName', 120)
+        && isValidNullableString(data, 'unit', 16)
+        && isValidNumberRange(data.kcal, 0, 1500)
+        && (data.role == 'topper' || data.kcal > 0)
+        && isValidNumberRange(data.caPct, 0, 100)
+        && isValidNumberRange(data.pPct, 0, 100)
+        && isValidNullableNumberRange(data, 'proteinPct', 0, 100)
+        && isValidNullableNumberRange(data, 'fatPct', 0, 100)
+        && isValidNullableNumberRange(data, 'vitD3IuPerKg', 0, 100000)
+        && (!('micronutrientsPerKg' in data) || isValidMicronutrientsPerKg(data.micronutrientsPerKg))
+        && (!('packSizesG' in data) || isValidPackSizesG(data.packSizesG))
+        && isValidNullableNumberRange(data, 'openShelfLifeHours', 1, 8760)
+        && isValidNullableNumberRange(data, 'maxKcalShare', 0, 1)
+        && isValidNullableNumberRange(data, 'maxDailyPerKg', 0, 500)
+        && isValidOptionalBool(data, 'hasLiveProbiotics')
+        && isValidOptionalBool(data, 'hasPuppyTraceMineralNorm')
+        && isValidOptionalBool(data, 'isCooked')
+        && isValidOptionalBool(data, 'highFat')
+        && isValidNullableNumberRange(data, 'minRecommendedAgeWeeks', 0, 520)
+        && isValidOptionalString(data, 'notes', 0, 600)
+        && (!('derivedFromBaseId' in data) || data.derivedFromBaseId == null || isValidId(data.derivedFromBaseId, 100))
+        && isValidString(data.creatorId, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidNutrientsPerUnit(m) {
+      return m is map
+        && hasOnlyAllowedFields(m, [
+          'kcal', 'caG', 'pG', 'vitAIu', 'vitD3Iu', 'vitEMg', 'vitCMg',
+          'biotinUg', 'znMg', 'cuMg', 'feMg', 'mnMg', 'iMg', 'seUg', 'epaDhaMg'
+        ])
+        && isValidNullableNumberRange(m, 'kcal', 0, 10000000)
+        && isValidNullableNumberRange(m, 'caG', 0, 10000000)
+        && isValidNullableNumberRange(m, 'pG', 0, 10000000)
+        && isValidNullableNumberRange(m, 'vitAIu', 0, 10000000)
+        && isValidNullableNumberRange(m, 'vitD3Iu', 0, 10000000)
+        && isValidNullableNumberRange(m, 'vitEMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'vitCMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'biotinUg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'znMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'cuMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'feMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'mnMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'iMg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'seUg', 0, 10000000)
+        && isValidNullableNumberRange(m, 'epaDhaMg', 0, 10000000);
+    }
+
+    function isValidDosingMeasure(measure) {
+      return measure is map
+        && hasOnlyAllowedFields(measure, ['name', 'unitsPerMeasure', 'formatter'])
+        && hasRequiredFields(measure, ['name', 'unitsPerMeasure', 'formatter'])
+        && isValidString(measure.name, 1, 40)
+        && isValidNumberRange(measure.unitsPerMeasure, 0.0001, 10000)
+        && measure.formatter in ['default', 'scoopFraction'];
+    }
+
+    function isValidSupplementDosing(dosing) {
+      return dosing is map
+        && hasOnlyAllowedFields(dosing, [
+          'mode', 'amountPerKg', 'fixedAmount', 'brackets',
+          'unit', 'decimals', 'measure', 'ruleSummary'
+        ])
+        && 'mode' in dosing
+        && dosing.mode in ['per_kg', 'weight_brackets', 'fixed_daily']
+        && isValidNullableNumberRange(dosing, 'amountPerKg', 0, 1000)
+        && isValidNullableNumberRange(dosing, 'fixedAmount', 0, 10000)
+        && (
+          (dosing.mode == 'per_kg' && 'amountPerKg' in dosing && isValidNumberRange(dosing.amountPerKg, 0.0001, 1000))
+          || (dosing.mode == 'fixed_daily' && 'fixedAmount' in dosing && isValidNumberRange(dosing.fixedAmount, 0.0001, 10000))
+          || (dosing.mode == 'weight_brackets' && 'brackets' in dosing && isValidDoseBrackets(dosing.brackets))
+        )
+        && (!('brackets' in dosing) || dosing.brackets == null || isValidDoseBrackets(dosing.brackets))
+        && isValidOptionalString(dosing, 'unit', 1, 20)
+        && (!('decimals' in dosing) || dosing.decimals == null || (dosing.decimals is int && dosing.decimals >= 0 && dosing.decimals <= 4))
+        && (!('measure' in dosing) || dosing.measure == null || isValidDosingMeasure(dosing.measure))
+        && isValidOptionalString(dosing, 'ruleSummary', 0, 240);
+    }
+
+    function isValidCatalogSupplement(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'brandId', 'name', 'legacyCheckKey', 'roleLabel', 'category',
+          'form', 'enabledByDefault', 'mealTiming', 'minAgeWeeks', 'maxAgeWeeks',
+          'packSizeUnits', 'packSizeLabel', 'dosing', 'nutrientsPerUnit',
+          'summaryText', 'administrationNote', 'storageNote',
+          'creatorId', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'brandId', 'name', 'mealTiming', 'dosing', 'nutrientsPerUnit',
+          'creatorId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id, 100)
+        && isValidId(data.brandId, 80)
+        && isValidString(data.name, 1, 140)
+        && isValidNullableString(data, 'legacyCheckKey', 40)
+        && isValidOptionalString(data, 'roleLabel', 0, 120)
+        && isValidOptionalString(data, 'category', 0, 60)
+        && isValidOptionalString(data, 'form', 0, 60)
+        && isValidOptionalBool(data, 'enabledByDefault')
+        && data.mealTiming in ['bf', 'dn', 'both_equal', 'both_proportional']
+        && isValidNullableNumberRange(data, 'minAgeWeeks', 0, 520)
+        && isValidNullableNumberRange(data, 'maxAgeWeeks', 0, 1500)
+        && (
+          !(data.get('minAgeWeeks', null) is int || data.get('minAgeWeeks', null) is float)
+          || !(data.get('maxAgeWeeks', null) is int || data.get('maxAgeWeeks', null) is float)
+          || data.maxAgeWeeks >= data.minAgeWeeks
+        )
+        && isValidNullableNumberRange(data, 'packSizeUnits', 0, 100000)
+        && isValidOptionalString(data, 'packSizeLabel', 0, 60)
+        && isValidSupplementDosing(data.dosing)
+        && isValidNutrientsPerUnit(data.nutrientsPerUnit)
+        && isValidOptionalString(data, 'summaryText', 0, 400)
+        && isValidOptionalString(data, 'administrationNote', 0, 300)
+        && isValidOptionalString(data, 'storageNote', 0, 300)
+        && isValidString(data.creatorId, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidVet(vet) {
+      return vet is map
+        && hasOnlyAllowedFields(vet, ['clinicName', 'doctorName', 'phone', 'address', 'notes'])
+        && isValidOptionalString(vet, 'clinicName', 0, 120)
+        && isValidOptionalString(vet, 'doctorName', 0, 100)
+        && isValidOptionalString(vet, 'phone', 0, 40)
+        && isValidOptionalString(vet, 'address', 0, 200)
+        && isValidOptionalString(vet, 'notes', 0, 400);
+    }
+
+    function isValidEmergencyContact(c) {
+      return c is map
+        && hasOnlyAllowedFields(c, ['name', 'role', 'phone'])
+        && hasRequiredFields(c, ['name', 'role', 'phone'])
+        && isValidString(c.name, 0, 100)
+        && isValidString(c.role, 0, 80)
+        && isValidString(c.phone, 0, 40);
+    }
+
+    function isValidEmergencyContacts(contacts) {
+      return contacts is list
+        && contacts.size() <= 2
+        && (contacts.size() < 1 || isValidEmergencyContact(contacts[0]))
+        && (contacts.size() < 2 || isValidEmergencyContact(contacts[1]));
+    }
+
+    function isValidCareNotes(notes) {
+      return notes is map
+        && hasOnlyAllowedFields(notes, ['allergens', 'reactionNotes', 'dietRestrictions', 'temperament'])
+        && isValidOptionalString(notes, 'allergens', 0, 600)
+        && isValidOptionalString(notes, 'reactionNotes', 0, 600)
+        && isValidOptionalString(notes, 'dietRestrictions', 0, 600)
+        && isValidOptionalString(notes, 'temperament', 0, 800);
+    }
+
+    function isValidOpenContainer(c) {
+      return c is map
+        && hasOnlyAllowedFields(c, ['id', 'name', 'openedAtMs', 'shelfLifeHours'])
+        && hasRequiredFields(c, ['id', 'name', 'openedAtMs', 'shelfLifeHours'])
+        && isValidString(c.id, 1, 80)
+        && isValidString(c.name, 1, 200)
+        && isValidNumberRange(c.openedAtMs, 0, 9999999999999)
+        && isValidNumberRange(c.shelfLifeHours, 1, 8760);
+    }
+
+    function isValidOpenContainers(items) {
+      return items is list
+        && items.size() <= 6
+        && (items.size() < 1 || isValidOpenContainer(items[0]))
+        && (items.size() < 2 || isValidOpenContainer(items[1]))
+        && (items.size() < 3 || isValidOpenContainer(items[2]))
+        && (items.size() < 4 || isValidOpenContainer(items[3]))
+        && (items.size() < 5 || isValidOpenContainer(items[4]))
+        && (items.size() < 6 || isValidOpenContainer(items[5]));
+    }
+
+    function isValidSuppChecks(checks) {
+      return checks is map
+        && hasOnlyAllowedFields(checks, ['date', 'byId'])
+        && hasRequiredFields(checks, ['date', 'byId'])
+        && isValidOptionalIsoDate(checks.date)
+        && isValidBoolMap25(checks.byId);
+    }
+
+    function isValidFeeding(feeding) {
+      return feeding is map
+        && hasOnlyAllowedFields(feeding, [
+          'style', 'mealSchedule', 'allowedBrands', 'baseBrandFilter',
+          'topperBrandFilter', 'selectedBase', 'selectedTopper', 'topperMode',
+          'mealType', 'bcsOffset', 'boost15', 'enabledSupplements',
+          'suppTiming', 'selectedPackSizeByBase', 'openContainers', 'suppChecks'
+        ])
+        && hasRequiredFields(feeding, [
+          'style', 'mealSchedule', 'selectedBase', 'selectedTopper',
+          'topperMode', 'mealType', 'bcsOffset', 'boost15'
+        ])
+        && feeding.style in ['mixed', 'kibble', 'cooked', 'wet', 'barf']
+        && feeding.mealSchedule in ['2x_60_40', '2x_50_50', '3x_35_35_30', '1x_100']
+        && (!('allowedBrands' in feeding) || isValidAllowedBrands(feeding.allowedBrands))
+        && isValidOptionalString(feeding, 'baseBrandFilter', 0, 80)
+        && isValidOptionalString(feeding, 'topperBrandFilter', 0, 80)
+        && isValidString(feeding.selectedBase, 1, 100)
+        && isValidString(feeding.selectedTopper, 1, 100)
+        && feeding.topperMode in ['none', 'half', 'full']
+        && feeding.mealType in ['bf', 'lunch', 'dn']
+        && isValidNumberRange(feeding.bcsOffset, -0.5, 0.5)
+        && feeding.boost15 is bool
+        && (!('enabledSupplements' in feeding) || isValidBoolMap25(feeding.enabledSupplements))
+        && (!('suppTiming' in feeding) || isValidSuppTimingMap25(feeding.suppTiming))
+        && (!('selectedPackSizeByBase' in feeding) || isValidPackSizeMap25(feeding.selectedPackSizeByBase))
+        && (!('openContainers' in feeding) || isValidOpenContainers(feeding.openContainers))
+        && (!('suppChecks' in feeding) || isValidSuppChecks(feeding.suppChecks));
+    }
+
+    function isValidFeedingChanged(feeding, fChanged) {
+      return hasOnlyAllowedFields(feeding, [
+          'style', 'mealSchedule', 'allowedBrands', 'baseBrandFilter',
+          'topperBrandFilter', 'selectedBase', 'selectedTopper', 'topperMode',
+          'mealType', 'bcsOffset', 'boost15', 'enabledSupplements',
+          'suppTiming', 'selectedPackSizeByBase', 'openContainers', 'suppChecks'
+        ])
+        && hasRequiredFields(feeding, [
+          'style', 'mealSchedule', 'selectedBase', 'selectedTopper',
+          'topperMode', 'mealType', 'bcsOffset', 'boost15'
+        ])
+        && (!fChanged.hasAny(['style']) || feeding.style in ['mixed', 'kibble', 'cooked', 'wet', 'barf'])
+        && (!fChanged.hasAny(['mealSchedule']) || feeding.mealSchedule in ['2x_60_40', '2x_50_50', '3x_35_35_30', '1x_100'])
+        && (!fChanged.hasAny(['allowedBrands']) || !('allowedBrands' in feeding) || isValidAllowedBrands(feeding.allowedBrands))
+        && (!fChanged.hasAny(['baseBrandFilter']) || isValidOptionalString(feeding, 'baseBrandFilter', 0, 80))
+        && (!fChanged.hasAny(['topperBrandFilter']) || isValidOptionalString(feeding, 'topperBrandFilter', 0, 80))
+        && (!fChanged.hasAny(['selectedBase']) || isValidString(feeding.selectedBase, 1, 100))
+        && (!fChanged.hasAny(['selectedTopper']) || isValidString(feeding.selectedTopper, 1, 100))
+        && (!fChanged.hasAny(['topperMode']) || feeding.topperMode in ['none', 'half', 'full'])
+        && (!fChanged.hasAny(['mealType']) || feeding.mealType in ['bf', 'lunch', 'dn'])
+        && (!fChanged.hasAny(['bcsOffset']) || isValidNumberRange(feeding.bcsOffset, -0.5, 0.5))
+        && (!fChanged.hasAny(['boost15']) || feeding.boost15 is bool)
+        && (!fChanged.hasAny(['enabledSupplements']) || !('enabledSupplements' in feeding) || isValidBoolMap25(feeding.enabledSupplements))
+        && (!fChanged.hasAny(['suppTiming']) || !('suppTiming' in feeding) || isValidSuppTimingMap25(feeding.suppTiming))
+        && (!fChanged.hasAny(['selectedPackSizeByBase']) || !('selectedPackSizeByBase' in feeding) || isValidPackSizeMap25(feeding.selectedPackSizeByBase))
+        && (!fChanged.hasAny(['openContainers']) || !('openContainers' in feeding) || isValidOpenContainers(feeding.openContainers))
+        && (!fChanged.hasAny(['suppChecks']) || !('suppChecks' in feeding) || isValidSuppChecks(feeding.suppChecks));
+    }
+
+    function isValidFeedingUpdate(feeding, prevFeeding) {
+      return feeding is map
+        && prevFeeding is map
+        && isValidFeedingChanged(feeding, feeding.diff(prevFeeding).affectedKeys());
+    }
+
+    function isValidDog(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'name', 'breed', 'sex', 'neutered', 'birthDate',
+          'targetAdultKg', 'activityLevel', 'coatColor', 'distinguishingMarks',
+          'chipNumber', 'chipDate', 'chipLocation', 'passportNumber',
+          'passportIssuer', 'registrationNote', 'vet', 'vetEdited',
+          'emergencyContacts', 'careNotes', 'feeding', 'ownerId',
+          'memberIds', 'joinPolicy', 'invitedEmails', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'name', 'sex', 'neutered', 'birthDate', 'targetAdultKg',
+          'activityLevel', 'vet', 'emergencyContacts', 'careNotes', 'feeding',
+          'ownerId', 'memberIds', 'joinPolicy', 'invitedEmails', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id, 80)
+        && isValidString(data.name, 1, 100)
+        && isValidOptionalString(data, 'breed', 0, 120)
+        && data.sex in ['male', 'female']
+        && data.neutered is bool
+        && isValidIsoDate(data.birthDate)
+        && isValidNumberRange(data.targetAdultKg, 0, 90)
+        && data.activityLevel in ['puppy_standard', 'adult_normal', 'adult_active', 'adult_senior']
+        && isValidOptionalString(data, 'coatColor', 0, 80)
+        && isValidOptionalString(data, 'distinguishingMarks', 0, 180)
+        && isValidOptionalString(data, 'chipNumber', 0, 40)
+        && (!('chipDate' in data) || isValidOptionalIsoDate(data.chipDate))
+        && isValidOptionalString(data, 'chipLocation', 0, 100)
+        && isValidOptionalString(data, 'passportNumber', 0, 60)
+        && isValidOptionalString(data, 'passportIssuer', 0, 140)
+        && isValidOptionalString(data, 'registrationNote', 0, 180)
+        && isValidVet(data.vet)
+        && isValidOptionalBool(data, 'vetEdited')
+        && isValidEmergencyContacts(data.emergencyContacts)
+        && isValidCareNotes(data.careNotes)
+        && isValidFeeding(data.feeding)
+        && isValidString(data.ownerId, 1, 128)
+        && data.memberIds is list
+        && data.memberIds.size() == 1
+        && data.ownerId in data.memberIds
+        && data.joinPolicy in ['all_authenticated', 'invite_only']
+        && data.invitedEmails is list
+        && data.invitedEmails.size() == 0
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // Diff-guarded update validator skips re-validating untouched nested maps/lists.
+    function isValidDogUpdateFields(data, prev, changed) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'name', 'breed', 'sex', 'neutered', 'birthDate',
+          'targetAdultKg', 'activityLevel', 'coatColor', 'distinguishingMarks',
+          'chipNumber', 'chipDate', 'chipLocation', 'passportNumber',
+          'passportIssuer', 'registrationNote', 'vet', 'vetEdited',
+          'emergencyContacts', 'careNotes', 'feeding', 'ownerId',
+          'memberIds', 'joinPolicy', 'invitedEmails', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'name', 'sex', 'neutered', 'birthDate', 'targetAdultKg',
+          'activityLevel', 'vet', 'emergencyContacts', 'careNotes', 'feeding',
+          'ownerId', 'memberIds', 'joinPolicy', 'invitedEmails', 'createdAt', 'updatedAt'
+        ])
+        && (!changed.hasAny(['name']) || isValidString(data.name, 1, 100))
+        && (!changed.hasAny(['breed']) || isValidOptionalString(data, 'breed', 0, 120))
+        && (!changed.hasAny(['sex']) || data.sex in ['male', 'female'])
+        && (!changed.hasAny(['neutered']) || data.neutered is bool)
+        && (!changed.hasAny(['birthDate']) || isValidIsoDate(data.birthDate))
+        && (!changed.hasAny(['targetAdultKg']) || isValidNumberRange(data.targetAdultKg, 0, 90))
+        && (!changed.hasAny(['activityLevel']) || data.activityLevel in ['puppy_standard', 'adult_normal', 'adult_active', 'adult_senior'])
+        && (!changed.hasAny(['coatColor']) || isValidOptionalString(data, 'coatColor', 0, 80))
+        && (!changed.hasAny(['distinguishingMarks']) || isValidOptionalString(data, 'distinguishingMarks', 0, 180))
+        && (!changed.hasAny(['chipNumber']) || isValidOptionalString(data, 'chipNumber', 0, 40))
+        && (!changed.hasAny(['chipDate']) || !('chipDate' in data) || isValidOptionalIsoDate(data.chipDate))
+        && (!changed.hasAny(['chipLocation']) || isValidOptionalString(data, 'chipLocation', 0, 100))
+        && (!changed.hasAny(['passportNumber']) || isValidOptionalString(data, 'passportNumber', 0, 60))
+        && (!changed.hasAny(['passportIssuer']) || isValidOptionalString(data, 'passportIssuer', 0, 140))
+        && (!changed.hasAny(['registrationNote']) || isValidOptionalString(data, 'registrationNote', 0, 180))
+        && (!changed.hasAny(['vet']) || isValidVet(data.vet))
+        && (!changed.hasAny(['vetEdited']) || isValidOptionalBool(data, 'vetEdited'))
+        && (!changed.hasAny(['emergencyContacts']) || isValidEmergencyContacts(data.emergencyContacts))
+        && (!changed.hasAny(['careNotes']) || isValidCareNotes(data.careNotes))
+        && (!changed.hasAny(['feeding']) || isValidFeedingUpdate(data.feeding, prev.feeding))
+        && (!changed.hasAny(['memberIds']) || (isValidMemberIds(data.memberIds) && data.ownerId in data.memberIds))
+        && (!changed.hasAny(['joinPolicy']) || data.joinPolicy in ['all_authenticated', 'invite_only'])
+        && (!changed.hasAny(['invitedEmails']) || (data.invitedEmails is list && data.invitedEmails.size() == 0))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidDogInvite(data) {
+      return hasOnlyAllowedFields(data, ['id', 'dogId', 'dogName', 'email', 'ownerId', 'createdAt'])
+        && hasRequiredFields(data, ['id', 'dogId', 'dogName', 'email', 'ownerId', 'createdAt'])
+        && isValidString(data.id, 7, 220)
+        && isValidId(data.dogId, 80)
+        && isValidString(data.dogName, 1, 100)
+        && isValidInviteEmail(data.email)
+        && isValidString(data.ownerId, 1, 128)
+        && data.createdAt == request.time;
+    }
+
+    function isValidWeighing(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'dogId', 'date', 'weight', 'note', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'dogId', 'date', 'weight', 'note', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id, 80)
+        && isValidId(data.dogId, 80)
+        && isValidIsoDate(data.date)
+        && isValidNumberRange(data.weight, 0.1, 150)
+        && isValidString(data.note, 0, 140)
+        && isValidString(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidVetRecord(data) {
+      return hasOnlyAllowedFields(data, [
+          'id', 'dogId', 'recordType', 'title', 'product', 'subtype', 'batch',
+          'date', 'nextDate', 'vetName', 'purpose', 'dosage', 'weightKg',
+          'active', 'note', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'id', 'dogId', 'recordType', 'title', 'date', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id, 80)
+        && isValidId(data.dogId, 80)
+        && data.recordType in ['vaccinations', 'dewormings', 'medications', 'vetVisits']
+        && isValidString(data.title, 1, 140)
+        && isValidOptionalString(data, 'product', 0, 120)
+        && (!('subtype' in data) || data.subtype in ['', 'deworming', 'ectoparasites'])
+        && isValidOptionalString(data, 'batch', 0, 40)
+        && isValidIsoDate(data.date)
+        && (!('nextDate' in data) || isValidOptionalIsoDate(data.nextDate))
+        && isValidOptionalString(data, 'vetName', 0, 140)
+        && isValidOptionalString(data, 'purpose', 0, 140)
+        && isValidOptionalString(data, 'dosage', 0, 120)
+        && isValidNullableNumberRange(data, 'weightKg', 0.1, 150)
+        && isValidOptionalBool(data, 'active')
+        && isValidOptionalString(data, 'note', 0, 800)
+        && isValidString(data.createdBy, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // ===============================================================
+    // Reference, Membership & Self-Join Helpers
+    // ===============================================================
+
+    function brandPath(brandId) {
+      return /databases/$(database)/documents/catalog_brands/$(brandId);
+    }
+
+    function isValidBrandRef(brandId, expectedKind) {
+      return exists(brandPath(brandId))
+        && get(brandPath(brandId)).data.kind == expectedKind;
+    }
+
+    function dogPath(dogId) {
+      return /databases/$(database)/documents/dogs/$(dogId);
+    }
+
+    // Uses ':' delimiter (disallowed in dogId) to prevent cross-dog invite key collisions.
+    function invitePath(dogId, email) {
+      return /databases/$(database)/documents/dog_invites/$(dogId + ':' + email);
+    }
+
+    function isDogMemberOrAdmin(dogId) {
+      return isVerifiedEmail()
+        && exists(dogPath(dogId))
+        && (
+          isAdmin()
+          || get(dogPath(dogId)).data.ownerId == request.auth.uid
+          || request.auth.uid in get(dogPath(dogId)).data.memberIds
+        );
+    }
+
+    function isDogMemberOrNewOwnerOrAdmin(dogId) {
+      return isDogMemberOrAdmin(dogId)
+        || (
+          isVerifiedEmail()
+          && !exists(dogPath(dogId))
+          && existsAfter(dogPath(dogId))
+          && getAfter(dogPath(dogId)).data.ownerId == request.auth.uid
+        );
+    }
+
+    // Standalone self-join rule avoids calling isValidDog() and enforces atomic single-use invite deletion.
+    function isSelfJoiningDog(dogId) {
+      return isVerifiedEmail()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && (
+          resource.data.joinPolicy == 'all_authenticated'
+          || (
+            resource.data.joinPolicy == 'invite_only'
+            && exists(invitePath(dogId, request.auth.token.email.lower()))
+            && get(invitePath(dogId, request.auth.token.email.lower())).data.dogId == dogId
+            && get(invitePath(dogId, request.auth.token.email.lower())).data.email == request.auth.token.email.lower()
+            && get(invitePath(dogId, request.auth.token.email.lower())).data.ownerId == resource.data.ownerId
+            && !existsAfter(invitePath(dogId, request.auth.token.email.lower()))
+          )
+        )
+        && !(request.auth.uid in resource.data.memberIds)
+        && request.resource.data.memberIds.size() <= 20
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+        && request.resource.data.memberIds.size() == request.resource.data.memberIds.toSet().size()
+        && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().union([request.auth.uid].toSet());
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // One-time bootstrap flag initialized only by the verified admin account.
+    match /app_meta/{metaId} {
+      allow get: if isVerifiedEmail() && metaId == 'bootstrap';
+      allow list: if false;
+      allow create: if isAdmin()
+        && metaId == 'bootstrap'
+        && !exists(/databases/$(database)/documents/app_meta/bootstrap)
+        && isValidAppBootstrap(request.resource.data)
+        && request.resource.data.creatorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Shared brand catalog (reserved built-in brand IDs restricted to admin on create; kind immutable).
+    match /catalog_brands/{brandId} {
+      allow get, list: if isVerifiedEmail();
+      allow create: if isVerifiedEmail()
+        && isValidId(brandId, 80)
+        && (!(brandId in ['yoggies', 'canislab', 'supp_yoggies']) || isAdmin())
+        && isValidCatalogBrand(request.resource.data)
+        && request.resource.data.id == brandId
+        && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isVerifiedEmail()
+        && (resource.data.creatorId == request.auth.uid || isAdmin())
+        && isValidCatalogBrand(request.resource.data)
+        && areImmutableFieldsUnchanged(['id', 'kind', 'creatorId', 'createdAt']);
+      allow delete: if isVerifiedEmail()
+        && (resource.data.creatorId == request.auth.uid || isAdmin());
+    }
+
+    // Shared base foods and toppers catalog (must reference an existing food brand; role immutable).
+    match /catalog_foods/{foodId} {
+      allow get, list: if isVerifiedEmail();
+      allow create: if isVerifiedEmail()
+        && isValidId(foodId, 100)
+        && isValidCatalogFood(request.resource.data)
+        && isValidBrandRef(request.resource.data.brandId, 'food')
+        && request.resource.data.id == foodId
+        && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isVerifiedEmail()
+        && (resource.data.creatorId == request.auth.uid || isAdmin())
+        && isValidCatalogFood(request.resource.data)
+        && isValidBrandRef(request.resource.data.brandId, 'food')
+        && areImmutableFieldsUnchanged(['id', 'role', 'creatorId', 'createdAt']);
+      allow delete: if isVerifiedEmail()
+        && (resource.data.creatorId == request.auth.uid || isAdmin());
+    }
+
+    // Shared supplements catalog (must reference an existing supplement brand).
+    match /catalog_supplements/{suppId} {
+      allow get, list: if isVerifiedEmail();
+      allow create: if isVerifiedEmail()
+        && isValidId(suppId, 100)
+        && isValidCatalogSupplement(request.resource.data)
+        && isValidBrandRef(request.resource.data.brandId, 'supplement')
+        && request.resource.data.id == suppId
+        && request.resource.data.creatorId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isVerifiedEmail()
+        && (resource.data.creatorId == request.auth.uid || isAdmin())
+        && isValidCatalogSupplement(request.resource.data)
+        && isValidBrandRef(request.resource.data.brandId, 'supplement')
+        && areImmutableFieldsUnchanged(['id', 'creatorId', 'createdAt']);
+      allow delete: if isVerifiedEmail()
+        && (resource.data.creatorId == request.auth.uid || isAdmin());
+    }
+
+    // Shared dog profiles with isolated invites, standalone self-join, and diff-guarded updates.
+    match /dogs/{dogId} {
+      allow get, list: if isVerifiedEmail() && (
+        isAdmin()
+        || resource.data.joinPolicy == 'all_authenticated'
+        || resource.data.ownerId == request.auth.uid
+        || request.auth.uid in resource.data.memberIds
+      );
+      allow create: if isVerifiedEmail()
+        && isValidId(dogId, 80)
+        && ((dogId != 'dog-william' && request.resource.data.joinPolicy != 'all_authenticated') || isAdmin())
+        && isValidDog(request.resource.data)
+        && request.resource.data.id == dogId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.invitedEmails.size() == 0
+        && request.resource.data.createdAt == request.time;
+      allow update: if isSelfJoiningDog(dogId);
+      allow update: if isVerifiedEmail()
+        && isValidDogUpdateFields(
+          request.resource.data,
+          resource.data,
+          request.resource.data.diff(resource.data).affectedKeys()
+        )
+        && (
+          (
+            (request.auth.uid in resource.data.memberIds || resource.data.ownerId == request.auth.uid)
+            && areImmutableFieldsUnchanged(['id', 'ownerId', 'memberIds', 'joinPolicy', 'invitedEmails', 'createdAt'])
+          )
+          || (
+            (resource.data.ownerId == request.auth.uid || isAdmin())
+            && areImmutableFieldsUnchanged(['id', 'ownerId', 'createdAt'])
+            && (request.resource.data.joinPolicy != 'all_authenticated' || isAdmin())
+            && (
+              !(resource.data.joinPolicy == 'all_authenticated' && request.resource.data.joinPolicy == 'invite_only')
+              || request.resource.data.memberIds == [resource.data.ownerId]
+            )
+          )
+        );
+      allow delete: if isVerifiedEmail()
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      // Dog weighing history subcollection.
+      match /weighings/{weighingId} {
+        allow get, list: if isDogMemberOrAdmin(dogId);
+        allow create: if isDogMemberOrNewOwnerOrAdmin(dogId)
+          && isValidId(weighingId, 80)
+          && isValidWeighing(request.resource.data)
+          && request.resource.data.id == weighingId
+          && request.resource.data.dogId == dogId
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if isDogMemberOrAdmin(dogId)
+          && isValidWeighing(request.resource.data)
+          && areImmutableFieldsUnchanged(['id', 'dogId', 'createdBy', 'createdAt']);
+        allow delete: if isDogMemberOrAdmin(dogId);
+      }
+
+      // Dog veterinary records subcollection (recordType immutable on update).
+      match /vet_records/{recordId} {
+        allow get, list: if isDogMemberOrAdmin(dogId);
+        allow create: if isDogMemberOrNewOwnerOrAdmin(dogId)
+          && isValidId(recordId, 80)
+          && isValidVetRecord(request.resource.data)
+          && request.resource.data.id == recordId
+          && request.resource.data.dogId == dogId
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if isDogMemberOrAdmin(dogId)
+          && isValidVetRecord(request.resource.data)
+          && areImmutableFieldsUnchanged(['id', 'dogId', 'recordType', 'createdBy', 'createdAt']);
+        allow delete: if isDogMemberOrAdmin(dogId);
+      }
+    }
+
+    // Per-recipient dog sharing invitations isolated from other invitees and members.
+    match /dog_invites/{inviteId} {
+      allow get, list: if isVerifiedEmail() && (
+        isAdmin()
+        || resource.data.ownerId == request.auth.uid
+        || resource.data.email == request.auth.token.email.lower()
+      );
+      allow create: if isVerifiedEmail()
+        && isValidDogInvite(request.resource.data)
+        && exists(dogPath(request.resource.data.dogId))
+        && (
+          get(dogPath(request.resource.data.dogId)).data.ownerId == request.auth.uid
+          || isAdmin()
+        )
+        && inviteId == request.resource.data.dogId + ':' + request.resource.data.email
+        && request.resource.data.id == inviteId
+        && request.resource.data.ownerId == get(dogPath(request.resource.data.dogId)).data.ownerId
+        && request.resource.data.dogName == get(dogPath(request.resource.data.dogId)).data.name
+        && get(dogPath(request.resource.data.dogId)).data.joinPolicy == 'invite_only'
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedEmail() && (
+        isAdmin()
+        || resource.data.ownerId == request.auth.uid
+        || resource.data.email == request.auth.token.email.lower()
+        || (
+          exists(dogPath(resource.data.dogId))
+          && get(dogPath(resource.data.dogId)).data.ownerId == request.auth.uid
+        )
+      );
+    }
+
+    // Default deny for all unmatched paths.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

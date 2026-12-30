@@ -326,6 +326,13 @@
     const id = cleanStr(raw.id, 80) || generateId('dog');
     const name = cleanStr(raw.name, 100) || base.name;
     const birthDate = isValidIsoDate(raw.birthDate) ? raw.birthDate : base.birthDate;
+    const parsedTargetAdult = Number(raw.targetAdultKg);
+    const targetAdultKg = (!Number.isNaN(parsedTargetAdult) && parsedTargetAdult >= 0 && parsedTargetAdult <= 90)
+      ? parseFloat(parsedTargetAdult.toFixed(1))
+      : 0;
+    const activityLevel = ['puppy_standard', 'adult_normal', 'adult_active', 'adult_senior'].includes(raw.activityLevel)
+      ? raw.activityLevel
+      : 'puppy_standard';
 
     return {
       id,
@@ -334,6 +341,8 @@
       sex: raw.sex === 'female' ? 'female' : 'male',
       neutered: Boolean(raw.neutered),
       birthDate,
+      targetAdultKg,
+      activityLevel,
       coatColor: cleanStr(raw.coatColor, 80),
       distinguishingMarks: cleanStr(raw.distinguishingMarks, 180),
       chipNumber: cleanStr(raw.chipNumber, 40),
@@ -357,6 +366,11 @@
         dietRestrictions: cleanMultilineStr(rawCare.dietRestrictions, 600),
         temperament: cleanMultilineStr(rawCare.temperament, 800)
       },
+      feeding: (raw.feeding && typeof raw.feeding === 'object') ? { ...raw.feeding } : undefined,
+      ownerId: cleanStr(raw.ownerId, 128),
+      memberIds: Array.isArray(raw.memberIds) ? raw.memberIds.slice(0, 50) : [],
+      joinPolicy: raw.joinPolicy === 'invite_only' ? 'invite_only' : 'all_authenticated',
+      invitedEmails: Array.isArray(raw.invitedEmails) ? raw.invitedEmails.slice(0, 50) : [],
       records: {
         vaccinations,
         dewormings,
@@ -579,48 +593,50 @@
   let storageAvailable = true;
 
   function loadFromStorage() {
-    try {
-      const rawProfiles = localStorage.getItem(STORAGE_KEY_PROFILES);
-      const rawActiveId = localStorage.getItem(STORAGE_KEY_ACTIVE_ID) || '';
-      if (rawProfiles) {
-        const parsed = JSON.parse(rawProfiles);
-        const result = sanitizeProfilesPayload(parsed, rawActiveId);
-        result.profiles.forEach(p => {
-          const isWilliamVetEmpty =
-            p.id === DEFAULT_PROFILE_ID &&
-            p.vetEdited !== true &&
-            !p.vet?.clinicName &&
-            !p.vet?.doctorName &&
-            !p.vet?.phone &&
-            !p.vet?.address &&
-            !p.vet?.notes;
-          if (isWilliamVetEmpty) {
-            p.vet = { ...DEFAULT_WILLIAM_VET };
-          }
-        });
-        state.profiles = result.profiles;
-        state.activeProfileId = result.activeProfileId;
-      } else {
-        state.profiles = [createDefaultWilliamProfile()];
-        state.activeProfileId = DEFAULT_PROFILE_ID;
-      }
-      storageAvailable = true;
-    } catch (_) {
-      storageAvailable = false;
-      state.profiles = [createDefaultWilliamProfile()];
-      state.activeProfileId = DEFAULT_PROFILE_ID;
-    }
+    // Cloud-only mode: start with default in-memory preview until Google Sign-In resolves
+    state.profiles = [createDefaultWilliamProfile()];
+    state.activeProfileId = DEFAULT_PROFILE_ID;
+    storageAvailable = true;
   }
 
   function persistToStorage() {
-    try {
-      localStorage.setItem(STORAGE_KEY_PROFILES, JSON.stringify(state.profiles));
-      localStorage.setItem(STORAGE_KEY_ACTIVE_ID, state.activeProfileId);
-      storageAvailable = true;
-      return true;
-    } catch (_) {
-      storageAvailable = false;
-      return false;
+    return Boolean(root.WilliamCloud?.getCurrentUser?.());
+  }
+
+  function setCloudProfiles(profilesList, preferredActiveId = '') {
+    const result = sanitizeProfilesPayload(profilesList, preferredActiveId);
+    // Preserve existing records for matching dogs when profile doc updates arrive
+    const prevRecordsById = new Map(state.profiles.map(p => [p.id, p.records]));
+    result.profiles.forEach(p => {
+      const hasIncoming = p.records && (
+        p.records.vaccinations.length || p.records.dewormings.length ||
+        p.records.medications.length || p.records.vetVisits.length
+      );
+      if (!hasIncoming && prevRecordsById.has(p.id) && p.id === preferredActiveId) {
+        p.records = prevRecordsById.get(p.id);
+      }
+    });
+    state.profiles = result.profiles;
+    state.activeProfileId = result.activeProfileId;
+    if (initialized) {
+      renderAll();
+    }
+  }
+
+  function setCloudRecords(dogId, recordsByType) {
+    const idx = state.profiles.findIndex(p => p.id === dogId);
+    if (idx < 0) return;
+    state.profiles[idx] = {
+      ...state.profiles[idx],
+      records: {
+        vaccinations: Array.isArray(recordsByType?.vaccinations) ? recordsByType.vaccinations : [],
+        dewormings: Array.isArray(recordsByType?.dewormings) ? recordsByType.dewormings : [],
+        medications: Array.isArray(recordsByType?.medications) ? recordsByType.medications : [],
+        vetVisits: Array.isArray(recordsByType?.vetVisits) ? recordsByType.vetVisits : []
+      }
+    };
+    if (initialized && state.activeProfileId === dogId) {
+      renderAll();
     }
   }
 
@@ -636,7 +652,9 @@
   function setActiveProfile(profileId) {
     if (!state.profiles.some(p => p.id === profileId)) return false;
     state.activeProfileId = profileId;
-    persistToStorage();
+    if (root.WilliamCloud?.getCurrentUser?.()) {
+      root.WilliamCloud.setActiveDogId(profileId);
+    }
     if (initialized) {
       renderAll();
       root.WilliamApp?.onProfileChanged?.(getActiveProfile());
@@ -644,15 +662,23 @@
     return true;
   }
 
-  function saveProfile(profileObj) {
+  async function saveProfile(profileObj) {
     const clean = sanitizeProfile(profileObj);
+    if (root.WilliamCloud) {
+      try {
+        await root.WilliamCloud.ensureSignedIn();
+        const { records: _r, ...profileOnly } = clean;
+        await root.WilliamCloud.saveDogProfileAndFeeding(clean.id, profileOnly);
+      } catch (_) {
+        return null;
+      }
+    }
     const idx = state.profiles.findIndex(p => p.id === clean.id);
     if (idx >= 0) {
       state.profiles[idx] = clean;
     } else {
       state.profiles.push(clean);
     }
-    persistToStorage();
     if (initialized) {
       renderAll();
       root.WilliamApp?.onProfileChanged?.(getActiveProfile());
@@ -667,11 +693,17 @@
     };
   }
 
-  function restoreProfilesData(rawProfiles, rawActiveId) {
+  async function restoreProfilesData(rawProfiles, rawActiveId, fullPayload = null) {
     const result = sanitizeProfilesPayload(rawProfiles, rawActiveId);
+    if (root.WilliamCloud && fullPayload) {
+      try {
+        await root.WilliamCloud.importFullBackupToCloud(fullPayload);
+      } catch (_) {
+        return null;
+      }
+    }
     state.profiles = result.profiles;
     state.activeProfileId = result.activeProfileId;
-    persistToStorage();
     if (initialized) {
       renderAll();
       root.WilliamApp?.onProfileChanged?.(getActiveProfile());
@@ -1482,6 +1514,8 @@
     document.getElementById('vp-sex-male').checked = p.sex !== 'female';
     document.getElementById('vp-sex-female').checked = p.sex === 'female';
     document.getElementById('vp-neutered').checked = Boolean(p.neutered);
+    const adultKgEl = document.getElementById('vp-adult-kg');
+    if (adultKgEl) adultKgEl.value = p.targetAdultKg > 0 ? String(p.targetAdultKg) : '';
     document.getElementById('vp-birthdate').value = p.birthDate;
     document.getElementById('vp-coat').value = p.coatColor;
     document.getElementById('vp-marks').value = p.distinguishingMarks;
@@ -1496,7 +1530,7 @@
     dlg.showModal();
   }
 
-  function handleSaveProfile(e) {
+  async function handleSaveProfile(e) {
     e.preventDefault();
     const name = document.getElementById('vp-name').value.trim();
     const birthDate = document.getElementById('vp-birthdate').value;
@@ -1511,13 +1545,18 @@
       return;
     }
 
+    const rawAdultKg = document.getElementById('vp-adult-kg')?.value || '';
+    const parsedAdult = parseFloat(String(rawAdultKg).replace(',', '.'));
+    const targetAdultKg = (!Number.isNaN(parsedAdult) && parsedAdult >= 0 && parsedAdult <= 90) ? parsedAdult : 0;
+
     const current = getActiveProfile();
-    saveProfile({
+    const res = await saveProfile({
       ...current,
       name,
       breed: document.getElementById('vp-breed').value.trim(),
       sex: document.getElementById('vp-sex-female').checked ? 'female' : 'male',
       neutered: document.getElementById('vp-neutered').checked,
+      targetAdultKg,
       birthDate,
       coatColor: document.getElementById('vp-coat').value.trim(),
       distinguishingMarks: document.getElementById('vp-marks').value.trim(),
@@ -1528,8 +1567,9 @@
       passportIssuer: document.getElementById('vp-passport-issuer').value.trim(),
       registrationNote: document.getElementById('vp-registration').value.trim()
     });
+    if (!res) return;
     document.getElementById('dialog-vet-profile').close();
-    notifyToast(storageAvailable ? 'Profil psa uložen.' : 'Profil uložen pouze pro tuto relaci.');
+    notifyToast('Profil psa uložen.');
   }
 
   function openContactsDialog() {
@@ -1552,10 +1592,10 @@
     dlg.showModal();
   }
 
-  function handleSaveContacts(e) {
+  async function handleSaveContacts(e) {
     e.preventDefault();
     const current = getActiveProfile();
-    saveProfile({
+    const res = await saveProfile({
       ...current,
       vet: {
         clinicName: document.getElementById('vc-clinic').value.trim(),
@@ -1578,8 +1618,9 @@
         }
       ]
     });
+    if (!res) return;
     document.getElementById('dialog-vet-contacts').close();
-    notifyToast(storageAvailable ? 'Kontakty uloženy.' : 'Kontakty uloženy pouze pro tuto relaci.');
+    notifyToast('Kontakty uloženy.');
   }
 
   function openCareDialog() {
@@ -1594,10 +1635,10 @@
     dlg.showModal();
   }
 
-  function handleSaveCare(e) {
+  async function handleSaveCare(e) {
     e.preventDefault();
     const current = getActiveProfile();
-    saveProfile({
+    const res = await saveProfile({
       ...current,
       careNotes: {
         allergens: document.getElementById('vcare-allergens').value.trim(),
@@ -1606,8 +1647,9 @@
         temperament: document.getElementById('vcare-temperament').value.trim()
       }
     });
+    if (!res) return;
     document.getElementById('dialog-vet-care').close();
-    notifyToast(storageAvailable ? 'Poznámky k péči uloženy.' : 'Poznámky uloženy pouze pro tuto relaci.');
+    notifyToast('Poznámky k péči uloženy.');
   }
 
   const PICKER_CUSTOM_ID = '__custom__';
@@ -2136,7 +2178,7 @@
     }
   }
 
-  function handleSaveRecord(e) {
+  async function handleSaveRecord(e) {
     e.preventDefault();
     const type = document.getElementById('vr-type').value;
     if (!RECORD_TYPES.includes(type)) return;
@@ -2247,6 +2289,7 @@
     }
 
     // Při zápisu následné dávky / kontroly vyčistíme starý upozorňující termín na původním záznamu
+    let clearedSourceRec = null;
     if (state.followUpSource && state.followUpSource.type === type) {
       const srcIdx = updatedRecords[type].findIndex(r => r.id === state.followUpSource.id);
       if (srcIdx >= 0) {
@@ -2255,6 +2298,7 @@
         } else {
           updatedRecords[type][srcIdx] = { ...updatedRecords[type][srcIdx], nextDate: '' };
         }
+        clearedSourceRec = updatedRecords[type][srcIdx];
       }
     }
 
@@ -2265,15 +2309,31 @@
       updatedRecords[type].push(newRec);
     }
 
+    if (root.WilliamCloud) {
+      try {
+        await root.WilliamCloud.ensureSignedIn();
+        if (clearedSourceRec) {
+          await root.WilliamCloud.upsertVetRecord(current.id, type, clearedSourceRec);
+        }
+        await root.WilliamCloud.upsertVetRecord(current.id, type, newRec);
+      } catch (_) {
+        return;
+      }
+    }
+
     state.activeRecordType = type;
     state.editingRecord = null;
     state.followUpSource = null;
 
-    saveProfile({ ...current, records: updatedRecords });
+    const pIdx = state.profiles.findIndex(p => p.id === current.id);
+    if (pIdx >= 0) {
+      state.profiles[pIdx] = { ...current, records: updatedRecords };
+    }
+    renderAll();
 
     let weightSyncMsg = '';
     if (weightToSync && root.WilliamApp?.upsertWeighing) {
-      const syncResult = root.WilliamApp.upsertWeighing(weightToSync.date, weightToSync.weight, weightToSync.note);
+      const syncResult = await root.WilliamApp.upsertWeighing(weightToSync.date, weightToSync.weight, weightToSync.note);
       if (syncResult?.ok) {
         weightSyncMsg = ' Váha přidána do Růstu a vážení.';
       } else if (syncResult?.reason) {
@@ -2286,20 +2346,34 @@
     notifyToast((existingId ? 'Záznam upraven.' : 'Záznam uložen.') + weightSyncMsg);
   }
 
-  function toggleMedicationActive(medId) {
+  async function toggleMedicationActive(medId) {
     const Engine = getEngine();
     const todayStr = Engine ? Engine.getTodayLocalDate() : DEFAULT_BIRTH_DATE;
     const current = getActiveProfile();
+    let updatedMed = null;
     const medications = (current.records?.medications || []).map(m => {
       if (m.id !== medId) return m;
       const nextActive = !m.active;
-      return {
+      updatedMed = {
         ...m,
         active: nextActive,
         endDate: nextActive ? (m.endDate && m.endDate < todayStr ? '' : m.endDate) : (m.endDate || todayStr)
       };
+      return updatedMed;
     });
-    saveProfile({ ...current, records: { ...current.records, medications } });
+    if (root.WilliamCloud && updatedMed) {
+      try {
+        await root.WilliamCloud.ensureSignedIn();
+        await root.WilliamCloud.upsertVetRecord(current.id, 'medications', updatedMed);
+      } catch (_) {
+        return;
+      }
+    }
+    const pIdx = state.profiles.findIndex(p => p.id === current.id);
+    if (pIdx >= 0) {
+      state.profiles[pIdx] = { ...current, records: { ...current.records, medications } };
+    }
+    renderAll();
     notifyToast('Stav léku aktualizován.');
   }
 
@@ -2309,23 +2383,32 @@
       message: `Opravdu chcete trvale odstranit záznam „${title}“?`,
       confirmLabel: 'Odstranit',
       isDanger: true,
-      onConfirm: () => {
+      onConfirm: async () => {
         const current = getActiveProfile();
-        const filtered = (current.records?.[type] || []).filter(r => r.id !== id);
-        saveProfile({
-          ...current,
-          records: {
-            ...current.records,
-            [type]: filtered
+        if (root.WilliamCloud) {
+          try {
+            await root.WilliamCloud.ensureSignedIn();
+            await root.WilliamCloud.deleteVetRecord(current.id, id);
+          } catch (_) {
+            return;
           }
-        });
+        }
+        const filtered = (current.records?.[type] || []).filter(r => r.id !== id);
+        const pIdx = state.profiles.findIndex(p => p.id === current.id);
+        if (pIdx >= 0) {
+          state.profiles[pIdx] = {
+            ...current,
+            records: { ...current.records, [type]: filtered }
+          };
+        }
+        renderAll();
         notifyToast('Záznam odstraněn.');
       }
     });
   }
 
   /* ==========================================================================
-   * 8. EXPORT A IMPORT KOMPLETNÍ OFFLINE ZÁLOHY (.JSON)
+   * 8. EXPORT A IMPORT KOMPLETNÍ ZÁLOHY (.JSON)
    * ========================================================================== */
   function buildFullBackupPayload() {
     const nutritionData = root.WilliamApp?.getNutritionAndWeighingsBackup?.() || {};
@@ -2349,7 +2432,7 @@
       JSON.stringify(payload, null, 2),
       'application/json;charset=utf-8'
     );
-    notifyToast('Kompletní offline záloha stažena (.json).');
+    notifyToast('Kompletní záloha stažena (.json).');
   }
 
   function validateBackupPayload(parsed) {
@@ -2380,16 +2463,17 @@
           .slice(0, 3)
           .join(', ');
         openConfirmDialog({
-          title: 'Obnovit offline zálohu?',
-          message: `Tímto přepíšete aktuálně uložené profily, zdravotní záznamy i historii vážení daty ze zálohy (${parsed.profiles.length} ${parsed.profiles.length === 1 ? 'profil' : 'profily'}${profileNames ? `: ${profileNames}` : ''}).`,
+          title: 'Obnovit zálohu?',
+          message: `Tímto nahrajete profily, zdravotní záznamy i historii vážení ze zálohy (${parsed.profiles.length} ${parsed.profiles.length === 1 ? 'profil' : 'profily'}${profileNames ? `: ${profileNames}` : ''}).`,
           confirmLabel: 'Obnovit data',
           isDanger: false,
-          onConfirm: () => {
-            restoreProfilesData(parsed.profiles, parsed.activeProfileId || '');
+          onConfirm: async () => {
+            const ok = await restoreProfilesData(parsed.profiles, parsed.activeProfileId || '', parsed);
+            if (!ok) return;
             if (parsed.appData && root.WilliamApp?.restoreNutritionAndWeighingsBackup) {
               root.WilliamApp.restoreNutritionAndWeighingsBackup(parsed.appData);
             }
-            notifyToast('Offline záloha byla úspěšně obnovena.');
+            notifyToast('Záloha byla úspěšně obnovena a synchronizována.');
           }
         });
       } catch (_) {
@@ -2441,13 +2525,16 @@
         const r = dialog.getBoundingClientRect();
         return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
       };
-      document.querySelectorAll('dialog[closedby="any"]').forEach(dialog => {
+      document.querySelectorAll('dialog').forEach(dialog => {
         let pressedOutside = false;
         dialog.addEventListener('pointerdown', e => {
-          pressedOutside = outside(e, dialog);
+          pressedOutside = dialog.getAttribute('closedby') === 'any' && outside(e, dialog);
         });
         dialog.addEventListener('pointerup', e => {
-          if (pressedOutside && outside(e, dialog)) dialog.close();
+          if (dialog.getAttribute('closedby') === 'any' && pressedOutside && outside(e, dialog)) {
+            dialog.close();
+          }
+          pressedOutside = false;
         });
       });
     }
@@ -2593,15 +2680,12 @@
 
   function init() {
     if (initialized) return;
-    loadFromStorage();
+    if (!root.WilliamCloud?.getCurrentUser?.() && state.profiles.length === 0) {
+      loadFromStorage();
+    }
     bindEvents();
     initialized = true;
     renderAll();
-  }
-
-  // Načtení profilů ihned při skriptu, aby `app.js` měl aktivní datum narození i před `init()`
-  if (typeof localStorage !== 'undefined') {
-    loadFromStorage();
   }
 
   const WilliamVetKarta = Object.freeze({
@@ -2619,6 +2703,8 @@
     computeUpcomingDeadlines,
     buildIcsContent,
     validateBackupPayload,
+    setCloudProfiles,
+    setCloudRecords,
     getProfiles,
     getActiveProfile,
     setActiveProfile,

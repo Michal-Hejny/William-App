@@ -31,8 +31,34 @@
 
 <div class="app-shell">
 
+  <div class="notice-box auth-alert-banner" id="auth-alert-banner" role="alert" hidden style="display: none;"></div>
+  <div class="notice-box auth-preview-banner" id="auth-preview-banner" hidden style="display: none;">
+    <span>Prohlížíte výchozí ukázkový profil. Pro ukládání a synchronizaci mezi zařízeními se přihlaste přes Google.</span>
+  </div>
+
   <!-- Minimal Header -->
   <header class="top-header">
+    <div class="utility-bar">
+      <div class="utility-group">
+        <div class="header-dog-wrap" id="header-dog-wrap" hidden>
+          <label for="header-dog-select" class="sr-only">Aktivní pes</label>
+          <select id="header-dog-select" class="utility-select"></select>
+        </div>
+        <button type="button" class="btn-secondary btn-compact" id="btn-add-dog">+ Nový pes</button>
+        <button type="button" class="btn-secondary btn-compact" id="btn-open-feeding-regime">Krmný režim</button>
+        <button type="button" class="btn-secondary btn-compact" id="btn-open-sharing">Sdílení</button>
+        <button type="button" class="btn-secondary btn-compact" id="btn-open-catalog-mgr">Katalog</button>
+      </div>
+      <div class="utility-auth">
+        <button type="button" class="btn-primary btn-compact" id="btn-google-signin">Přihlásit se přes Google</button>
+        <div class="auth-user-chip" id="auth-user-chip" hidden>
+          <span class="sync-dot" id="auth-sync-dot" aria-hidden="true"></span>
+          <span class="auth-user-label" id="auth-user-label"></span>
+          <button type="button" class="link-btn" id="btn-google-signout">Odhlásit</button>
+        </div>
+      </div>
+    </div>
+
     <div class="header-bar">
       <div class="identity-block">
         <span class="eyebrow">Výživa, růst a péče</span>
@@ -85,7 +111,7 @@
           <span class="theme-option-to-light">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4"/>
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41-1.41M19.07 4.93l-1.41-1.41"/>
             </svg>
             <span class="sr-only">Přepnout na světlý režim</span>
           </span>
@@ -125,12 +151,12 @@
             <div class="section-header">
               <h2 class="section-title">Porce</h2>
             </div>
-            <div class="seg-grid-2" role="group" aria-label="Výběr denní porce">
-              <button type="button" class="choice-btn active" id="btn-meal-bf" aria-pressed="true">
+            <div class="seg-grid-2" id="meal-selector-group" role="group" aria-label="Výběr denní porce">
+              <button type="button" class="choice-btn active" id="btn-meal-bf" data-meal-key="bf" aria-pressed="true">
                 <span>Snídaně</span>
                 <span class="choice-sub">60 % denní dávky</span>
               </button>
-              <button type="button" class="choice-btn" id="btn-meal-dn" aria-pressed="false">
+              <button type="button" class="choice-btn" id="btn-meal-dn" data-meal-key="dn" aria-pressed="false">
                 <span>Večeře</span>
                 <span class="choice-sub">40 % denní dávky</span>
               </button>
@@ -302,7 +328,7 @@
     <section class="tab-content" id="weight-tab" role="tabpanel" aria-labelledby="tab-btn-weight" hidden>
 
       <div class="notice-box" id="storage-warning" style="display: none; margin-bottom: 16px;">
-        <span>Prohlížeč má vypnuté trvalé úložiště – nově zadaná vážení platí pouze do zavření okna.</span>
+        <span>Pro ukládání nových vážení se přihlaste přes Google — data se automaticky synchronizují mezi všemi zařízeními.</span>
       </div>
 
       <div class="workspace-grid workspace-grid-chart">
@@ -340,7 +366,7 @@
           <div class="card">
             <div class="section-header">
               <h2 class="section-title">Historie vážení</h2>
-              <button type="button" class="btn-secondary" id="btn-share-partner">Kopírovat odkaz k synchronizaci</button>
+              <button type="button" class="btn-secondary" id="btn-share-partner">Sdílení přístupu</button>
             </div>
             <div class="history-list" id="history-list"></div>
           </div>
@@ -529,14 +555,14 @@
             <div id="vet-contacts-summary"></div>
           </div>
 
-          <!-- Offline záloha a tisk -->
+          <!-- Záloha a tisk -->
           <div class="card card-subtle-fill">
             <div class="section-header">
-              <h2 class="section-title">Offline záloha a tisk karty</h2>
-              <span class="meta-tag">100 % lokálně</span>
+              <h2 class="section-title">Záloha a tisk karty</h2>
+              <span class="meta-tag">PDF a záloha</span>
             </div>
             <p class="hint-text">
-              Všechna data jsou uložena pouze ve vašem prohlížeči. Pro zálohu nebo přenos do jiného telefonu exportujte JSON soubor.
+              Data se automaticky synchronizují mezi přihlášenými zařízeními. Zálohu ve formátu JSON nebo tisk karty kdykoli stáhnete zde.
             </p>
             <div class="backup-actions">
               <button type="button" class="btn-primary" id="btn-print-vetkarta">Vytisknout / PDF přehled</button>
@@ -594,10 +620,16 @@
             <input type="date" id="vp-birthdate" name="birthDate" required>
           </div>
         </div>
-        <label class="checkbox-row" for="vp-neutered">
-          <input type="checkbox" id="vp-neutered" name="neutered">
-          <span>Kastrovaný / kastrovaná</span>
-        </label>
+        <div class="seg-grid-2">
+          <label class="checkbox-row" for="vp-neutered">
+            <input type="checkbox" id="vp-neutered" name="neutered">
+            <span>Kastrovaný / kastrovaná</span>
+          </label>
+          <div class="field-group">
+            <label for="vp-adult-kg">Očekávaná dospělá váha (kg, volitelné)</label>
+            <input type="number" id="vp-adult-kg" name="targetAdultKg" inputmode="decimal" step="0.1" min="0" max="90" placeholder="Např. 4,5 (0 = automaticky)">
+          </div>
+        </div>
         <div class="seg-grid-2">
           <div class="field-group">
             <label for="vp-coat">Barva a typ srsti</label>
@@ -1050,22 +1082,18 @@
     </form>
   </dialog>
 
-  <dialog class="supp-dialog" id="supplements-dialog" aria-labelledby="supp-dialog-title">
+  <dialog class="supp-dialog" id="supplements-dialog" closedby="any" aria-labelledby="supp-dialog-title">
     <div class="dialog-shell">
       <div class="dialog-header">
         <div>
-          <h2 class="dialog-title" id="supp-dialog-title">Nastavení doplňků stravy</h2>
-          <p class="dialog-sub">Zaškrtněte doplňky Canis Lab a Yoggies, které William aktuálně užívá.</p>
+          <h1 class="dialog-title" id="supp-dialog-title">Nastavení doplňků stravy</h1>
+          <p class="dialog-sub">Zaškrtněte doplňky stravy, které aktivní pes aktuálně užívá.</p>
         </div>
         <button type="button" class="btn-secondary" id="btn-close-supp-dialog">Zavřít</button>
       </div>
 
       <div class="dialog-filters">
-        <div class="dialog-brand-tabs" role="group" aria-label="Filtr značky doplňků">
-          <button type="button" class="pack-pill active" data-supp-brand="all" id="btn-supp-brand-all">Vše</button>
-          <button type="button" class="pack-pill" data-supp-brand="canislab" id="btn-supp-brand-canislab">Canis Lab</button>
-          <button type="button" class="pack-pill" data-supp-brand="yoggies" id="btn-supp-brand-yoggies">Yoggies</button>
-        </div>
+        <div class="dialog-brand-tabs" id="supp-dialog-brand-tabs" role="group" aria-label="Filtr značky doplňků"></div>
         <button type="button" class="link-btn" id="btn-reset-supp-defaults">Obnovit výchozí (Junior)</button>
       </div>
 
@@ -1074,6 +1102,209 @@
       <div class="dialog-footer">
         <span class="dialog-sub" id="supp-dialog-count">Aktivní: 2 doplňky</span>
         <button type="button" class="btn-primary" id="btn-done-supp-dialog">Hotovo</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- DIALOG 6: Krmný režim / Nový pes (Jak a čím krmím) -->
+  <dialog class="vet-dialog" id="dialog-feeding-regime" closedby="any" aria-labelledby="dialog-feeding-regime-title">
+    <form class="dialog-form" id="form-feeding-regime">
+      <div class="dialog-header">
+        <h1 class="dialog-title" id="dialog-feeding-regime-title">Krmný režim – Jak a čím krmím</h1>
+        <button type="button" class="dialog-close-btn" data-close-dialog="dialog-feeding-regime" aria-label="Zavřít okno">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-sub-lead" id="fr-lead-text">Nastavte způsob krmení, rozdělení denních porcí a oblíbené značky krmiv pro aktivního psa.</p>
+
+        <div id="fr-new-dog-fields" hidden>
+          <div class="dialog-section-divider first">Nový profil psa</div>
+          <div class="field-group">
+            <label for="fr-dog-name">Jméno psa *</label>
+            <input type="text" id="fr-dog-name" maxlength="100" placeholder="Např. Max">
+          </div>
+          <div class="field-group">
+            <label for="fr-dog-breed">Plemeno</label>
+            <input type="text" id="fr-dog-breed" maxlength="120" placeholder="Např. Labrador, kříženec…">
+          </div>
+          <div class="seg-grid-2">
+            <div class="field-group">
+              <label for="fr-dog-birth">Datum narození *</label>
+              <input type="date" id="fr-dog-birth">
+            </div>
+            <div class="field-group">
+              <label for="fr-dog-sex">Pohlaví</label>
+              <select id="fr-dog-sex">
+                <option value="male">Pes</option>
+                <option value="female">Fena</option>
+              </select>
+            </div>
+          </div>
+          <div class="seg-grid-2">
+            <div class="field-group">
+              <label for="fr-dog-weight">Aktuální váha (kg) *</label>
+              <input type="number" id="fr-dog-weight" inputmode="decimal" step="0.1" min="0.4" max="90" placeholder="Např. 8,5">
+            </div>
+            <div class="field-group">
+              <label for="fr-dog-adult-kg">Cílová dospělá váha (kg)</label>
+              <input type="number" id="fr-dog-adult-kg" inputmode="decimal" step="0.5" min="0" max="90" placeholder="0 = automaticky">
+            </div>
+          </div>
+          <label class="checkbox-row" for="fr-dog-neutered">
+            <input type="checkbox" id="fr-dog-neutered">
+            <span>Kastrovaný / kastrovaná</span>
+          </label>
+        </div>
+
+        <div class="dialog-section-divider" id="fr-regime-divider">Způsob a rozvrh krmení</div>
+        <div class="seg-grid-2">
+          <div class="field-group">
+            <label for="fr-style">Styl krmení</label>
+            <select id="fr-style">
+              <option value="mixed">Kombinované (granule + doplňky)</option>
+              <option value="kibble">Pouze granule</option>
+              <option value="cooked">Vařená strava</option>
+              <option value="wet">Konzervy / mokrá strava</option>
+              <option value="barf">BARF / syrová strava</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="fr-schedule">Rozdělení porcí za den</label>
+            <select id="fr-schedule">
+              <option value="2x_60_40">2× denně (60 % / 40 %)</option>
+              <option value="2x_50_50">2× denně (50 % / 50 %)</option>
+              <option value="3x_35_35_30">3× denně (35 % / 35 % / 30 %)</option>
+              <option value="1x_100">1× denně (100 %)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="fr-activity">Fáze / aktivita (pro výpočet energie)</label>
+          <select id="fr-activity">
+            <option value="puppy_standard">Štěně / růst (automaticky dle FEDIAF)</option>
+            <option value="adult_normal">Dospělý pes – běžná aktivita</option>
+            <option value="adult_active">Dospělý pes – vysoká aktivita / sport</option>
+            <option value="adult_senior">Senior / nižší aktivita</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label>Preferované značky v kalkulačce (nevybrané = zobrazit všechny)</label>
+          <div class="brand-checks-grid" id="fr-allowed-brands"></div>
+        </div>
+
+        <div class="seg-grid-2">
+          <div class="field-group">
+            <label for="fr-default-base">Výchozí hlavní krmivo</label>
+            <select id="fr-default-base"></select>
+          </div>
+          <div class="field-group">
+            <label for="fr-default-topper">Výchozí ochucovadlo</label>
+            <select id="fr-default-topper"></select>
+          </div>
+        </div>
+
+        <div>
+          <button type="button" class="link-btn" id="btn-fr-open-catalog">+ Přidat vlastní značku nebo krmivo do katalogu</button>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-secondary" data-close-dialog="dialog-feeding-regime" id="btn-fr-cancel">Zrušit</button>
+        <button type="submit" class="btn-primary" id="btn-fr-submit">Uložit krmný režim</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG 7: Sdílení a přístup -->
+  <dialog class="vet-dialog" id="dialog-sharing" closedby="any" aria-labelledby="dialog-sharing-title">
+    <div class="dialog-form">
+      <div class="dialog-header">
+        <h1 class="dialog-title" id="dialog-sharing-title">Sdílení a přístup</h1>
+        <button type="button" class="dialog-close-btn" data-close-dialog="dialog-sharing" aria-label="Zavřít okno">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-sub-lead" id="sharing-dog-summary">Určete, kdo může vidět a upravovat data aktivního psa.</p>
+
+        <div class="sharing-policy-row" id="sharing-policy-controls">
+          <button type="button" class="sharing-option" id="btn-policy-all">
+            <strong>Všichni přihlášení</strong>
+            <span>Kdokoli přihlášený přes Google vidí a upravuje všechna data tohoto psa.</span>
+          </button>
+          <button type="button" class="sharing-option" id="btn-policy-invite">
+            <strong>Pouze pozvaní</strong>
+            <span>Přístup má pouze vlastník a níže uvedené e-mailové adresy.</span>
+          </button>
+        </div>
+
+        <div id="sharing-invites-section" hidden>
+          <p class="field-hint" id="sharing-revoke-warning" hidden>Při přepnutí na režim „Pouze pozvaní“ bude přístup odebrán předchozím návštěvníkům mimo seznam níže.</p>
+          <div class="dialog-section-divider">Pozvané e-mailové adresy</div>
+          <div class="inline-add-row">
+            <input type="email" id="input-invite-email" placeholder="napr. partnerka@email.cz" autocomplete="email">
+            <button type="button" class="btn-secondary" id="btn-add-invite-email">Přidat</button>
+          </div>
+          <div class="invite-list" id="sharing-invite-list"></div>
+        </div>
+
+        <div id="sharing-members-section" hidden>
+          <div class="dialog-section-divider">Aktuální členové s přístupem</div>
+          <div class="invite-list" id="sharing-member-list"></div>
+        </div>
+
+        <div class="dialog-section-divider">Odkaz na aplikaci</div>
+        <div class="inline-add-row">
+          <input type="text" id="input-app-share-url" readonly aria-label="Odkaz na aplikaci">
+          <button type="button" class="btn-secondary" id="btn-copy-app-url">Kopírovat odkaz</button>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn-secondary" data-close-dialog="dialog-sharing">Zavřít</button>
+        <button type="button" class="btn-primary" id="btn-save-sharing">Uložit přístup</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- DIALOG 8: Katalog značek, krmiv a doplňků -->
+  <dialog class="vet-dialog vet-dialog-lg" id="dialog-catalog-manager" closedby="any" aria-labelledby="dialog-catalog-mgr-title">
+    <div class="dialog-form">
+      <div class="dialog-header">
+        <h1 class="dialog-title" id="dialog-catalog-mgr-title">Katalog značek, krmiv a doplňků</h1>
+        <button type="button" class="dialog-close-btn" data-close-dialog="dialog-catalog-manager" aria-label="Zavřít okno">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div class="vet-subtabs" role="group" aria-label="Sekce katalogu">
+          <button type="button" class="vet-subtab-btn active" data-cat-tab="brands" id="cat-tab-brands" aria-pressed="true">Značky</button>
+          <button type="button" class="vet-subtab-btn" data-cat-tab="foods" id="cat-tab-foods" aria-pressed="false">Krmiva a ochucovadla</button>
+          <button type="button" class="vet-subtab-btn" data-cat-tab="supplements" id="cat-tab-supplements" aria-pressed="false">Doplňky stravy</button>
+        </div>
+
+        <div class="inline-add-row">
+          <input type="search" id="cat-mgr-search" placeholder="Hledat v katalogu…" autocomplete="off">
+          <button type="button" class="btn-primary btn-compact" id="btn-cat-new-item">+ Přidat položku</button>
+        </div>
+
+        <div class="catalog-mgr-list" id="cat-mgr-list"></div>
+
+        <form class="catalog-mgr-form" id="cat-mgr-form" hidden></form>
+      </div>
+      <div class="dialog-footer">
+        <span class="dialog-sub" id="cat-mgr-count"></span>
+        <button type="button" class="btn-secondary" data-close-dialog="dialog-catalog-manager">Zavřít</button>
       </div>
     </div>
   </dialog>
@@ -1090,5 +1321,6 @@
 <script defer src="./js/nutrition-engine.js"></script>
 <script defer src="./js/vetkarta.js"></script>
 <script defer src="./js/app.js"></script>
+<script defer src="./dist/cloud-client.js"></script>
 </body>
 </html>

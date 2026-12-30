@@ -1,0 +1,229 @@
+{
+  "entities": {
+    "AppBootstrap": {
+      "title": "App Bootstrap",
+      "description": "One-time initialization marker distinguishing a fresh database from an invite-only instance.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean", "description": "Whether initial seed completed." },
+        "creatorId": { "type": "string", "description": "UID of the user who bootstrapped the app.", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Server creation timestamp." }
+      },
+      "required": ["initialized", "creatorId", "createdAt"]
+    },
+    "CatalogBrand": {
+      "title": "Catalog Brand",
+      "description": "Food or supplement brand stored in the shared catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "kind": { "type": "string", "enum": ["food", "supplement"] },
+        "name": { "type": "string", "maxLength": 100 },
+        "country": { "type": "string", "maxLength": 80 },
+        "website": { "type": "string", "maxLength": 300 },
+        "qualityTier": {
+          "type": "string",
+          "enum": ["cold-pressed-natural", "human-grade-cooked", "holistic-superpremium", "freeze-dried-raw", "complete-wet-natural", "raw-barf", "supplement"]
+        },
+        "qualityLabel": { "type": "string", "maxLength": 120 },
+        "enabled": { "type": "boolean" },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "description": "Server timestamp." }
+      },
+      "required": ["id", "kind", "name", "enabled", "creatorId", "createdAt", "updatedAt"]
+    },
+    "CatalogFood": {
+      "title": "Catalog Food",
+      "description": "Base food or topper product with nutritional density per 100 g / kg.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "brandId": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["base", "topper"] },
+        "groupKey": { "type": "string", "maxLength": 60 },
+        "groupLabel": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "name": { "type": "string", "maxLength": 160 },
+        "shortName": { "type": ["string", "null"], "maxLength": 120 },
+        "unit": { "type": ["string", "null"], "maxLength": 16 },
+        "kcal": { "type": "number" },
+        "caPct": { "type": "number" },
+        "pPct": { "type": "number" },
+        "proteinPct": { "type": ["number", "null"] },
+        "fatPct": { "type": ["number", "null"] },
+        "vitD3IuPerKg": { "type": ["number", "null"] },
+        "micronutrientsPerKg": { "type": "object" },
+        "packSizesG": { "type": "array" },
+        "openShelfLifeHours": { "type": ["number", "null"] },
+        "maxKcalShare": { "type": ["number", "null"] },
+        "maxDailyPerKg": { "type": ["number", "null"] },
+        "hasLiveProbiotics": { "type": "boolean" },
+        "hasPuppyTraceMineralNorm": { "type": "boolean" },
+        "isCooked": { "type": "boolean" },
+        "highFat": { "type": "boolean" },
+        "minRecommendedAgeWeeks": { "type": ["number", "null"] },
+        "notes": { "type": "string", "maxLength": 600 },
+        "derivedFromBaseId": { "type": ["string", "null"], "maxLength": 100 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "description": "Server timestamp." }
+      },
+      "required": ["id", "brandId", "role", "name", "kcal", "caPct", "pPct", "creatorId", "createdAt", "updatedAt"]
+    },
+    "CatalogSupplement": {
+      "title": "Catalog Supplement",
+      "description": "Dietary supplement definition with dosing rules and nutrient density per unit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "legacyCheckKey": { "type": ["string", "null"], "maxLength": 40 },
+        "brandId": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 140 },
+        "roleLabel": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "form": { "type": "string", "maxLength": 60 },
+        "enabledByDefault": { "type": "boolean" },
+        "mealTiming": { "type": "string", "enum": ["bf", "dn", "both_equal", "both_proportional"] },
+        "minAgeWeeks": { "type": ["number", "null"] },
+        "maxAgeWeeks": { "type": ["number", "null"] },
+        "packSizeUnits": { "type": ["number", "null"] },
+        "packSizeLabel": { "type": "string", "maxLength": 60 },
+        "dosing": { "type": "object" },
+        "nutrientsPerUnit": { "type": "object" },
+        "summaryText": { "type": "string", "maxLength": 400 },
+        "administrationNote": { "type": "string", "maxLength": 300 },
+        "storageNote": { "type": "string", "maxLength": 300 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "description": "Server timestamp." }
+      },
+      "required": ["id", "brandId", "name", "mealTiming", "dosing", "nutrientsPerUnit", "creatorId", "createdAt", "updatedAt"]
+    },
+    "DogProfile": {
+      "title": "Dog Profile",
+      "description": "Shared dog profile containing identity, veterinary contacts, care notes, feeding regime, and ACL metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "breed": { "type": "string", "maxLength": 120 },
+        "sex": { "type": "string", "enum": ["male", "female"] },
+        "neutered": { "type": "boolean" },
+        "birthDate": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "targetAdultKg": { "type": "number" },
+        "activityLevel": { "type": "string", "enum": ["puppy_standard", "adult_normal", "adult_active", "adult_senior"] },
+        "coatColor": { "type": "string", "maxLength": 80 },
+        "distinguishingMarks": { "type": "string", "maxLength": 180 },
+        "chipNumber": { "type": "string", "maxLength": 40 },
+        "chipDate": { "type": "string", "maxLength": 10 },
+        "chipLocation": { "type": "string", "maxLength": 100 },
+        "passportNumber": { "type": "string", "maxLength": 60 },
+        "passportIssuer": { "type": "string", "maxLength": 140 },
+        "registrationNote": { "type": "string", "maxLength": 180 },
+        "vet": { "type": "object" },
+        "vetEdited": { "type": "boolean" },
+        "emergencyContacts": { "type": "array" },
+        "careNotes": { "type": "object" },
+        "feeding": { "type": "object" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "memberIds": { "type": "array" },
+        "joinPolicy": { "type": "string", "enum": ["all_authenticated", "invite_only"] },
+        "invitedEmails": { "type": "array" },
+        "createdAt": { "type": "string", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "description": "Server timestamp." }
+      },
+      "required": ["id", "name", "sex", "neutered", "birthDate", "targetAdultKg", "activityLevel", "vet", "emergencyContacts", "careNotes", "feeding", "ownerId", "memberIds", "joinPolicy", "invitedEmails", "createdAt", "updatedAt"]
+    },
+    "Weighing": {
+      "title": "Weighing",
+      "description": "Single weight measurement for a dog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "dogId": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "weight": { "type": "number" },
+        "note": { "type": "string", "maxLength": 140 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "description": "Server timestamp." }
+      },
+      "required": ["id", "dogId", "date", "weight", "note", "createdBy", "createdAt", "updatedAt"]
+    },
+    "VetRecord": {
+      "title": "Vet Record",
+      "description": "Vaccination, deworming, medication, or veterinary visit record for a dog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "dogId": { "type": "string", "maxLength": 80 },
+        "recordType": { "type": "string", "enum": ["vaccinations", "dewormings", "medications", "vetVisits"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "product": { "type": "string", "maxLength": 120 },
+        "subtype": { "type": "string", "maxLength": 40 },
+        "batch": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 10 },
+        "nextDate": { "type": "string", "maxLength": 10 },
+        "vetName": { "type": "string", "maxLength": 140 },
+        "purpose": { "type": "string", "maxLength": 140 },
+        "dosage": { "type": "string", "maxLength": 120 },
+        "weightKg": { "type": ["number", "null"] },
+        "active": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 800 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "description": "Server timestamp." }
+      },
+      "required": ["id", "dogId", "recordType", "title", "date", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DogInvite": {
+      "title": "Dog Invite",
+      "description": "Per-recipient sharing invitation isolated from other invitees.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 220 },
+        "dogId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "dogName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 120, "pattern": "^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,24}$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Server timestamp." }
+      },
+      "required": ["id", "dogId", "dogName", "email", "ownerId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/app_meta/{metaId}": {
+      "schema": "AppBootstrap",
+      "description": "Global bootstrap flag marking initial seed completion."
+    },
+    "/catalog_brands/{brandId}": {
+      "schema": "CatalogBrand",
+      "description": "Shared food and supplement brand catalog."
+    },
+    "/catalog_foods/{foodId}": {
+      "schema": "CatalogFood",
+      "description": "Shared base foods and toppers catalog."
+    },
+    "/catalog_supplements/{suppId}": {
+      "schema": "CatalogSupplement",
+      "description": "Shared supplements catalog."
+    },
+    "/dogs/{dogId}": {
+      "schema": "DogProfile",
+      "description": "Dog profiles with feeding regimes, VetKarta profile data, and sharing controls."
+    },
+    "/dog_invites/{inviteId}": {
+      "schema": "DogInvite",
+      "description": "Per-recipient dog sharing invitations isolated from other invitees."
+    },
+    "/dogs/{dogId}/weighings/{weighingId}": {
+      "schema": "Weighing",
+      "description": "Weight history for a dog."
+    },
+    "/dogs/{dogId}/vet_records/{recordId}": {
+      "schema": "VetRecord",
+      "description": "Veterinary records (vaccinations, dewormings, medications, visits) for a dog."
+    }
+  }
+}

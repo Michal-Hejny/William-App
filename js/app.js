@@ -51,13 +51,26 @@
     return (profile && profile.birthDate) ? profile.birthDate : Engine.BIRTH_DATE_STR;
   }
 
+  function getActiveDogMeta() {
+    const profile = getActiveDogProfile();
+    return {
+      birthDate: (profile && profile.birthDate) ? profile.birthDate : Engine.BIRTH_DATE_STR,
+      targetAdultKg: Number(profile && profile.targetAdultKg) || 0,
+      activityLevel: (profile && profile.activityLevel) || 'puppy_standard',
+      neutered: Boolean(profile && profile.neutered)
+    };
+  }
+
   let appState = {
+    feedingStyle: 'mixed',
+    mealSchedule: '2x_60_40',
+    allowedBrands: [],
     baseBrandFilter: 'all',
     topperBrandFilter: 'all',
     selectedBase: 'kibble_kureci',
     selectedTopper: 'none',
     topperMode: 'none', // 'none' | 'half' | 'full'
-    mealType: 'bf',     // 'bf' (60 %) | 'dn' (40 %)
+    mealType: 'bf',     // 'bf' | 'lunch' | 'dn'
     bcsOffset: 0.0,     // -0.10 | 0.0 | +0.10
     boost15: false,     // false | true (+15 %)
     enabledSupplements: {},
@@ -73,20 +86,8 @@
   };
 
   /* ==========================================================================
-   * 1. SPRÁVA STAVU A ZPĚTNĚ KOMPATIBILNÍ LOCALSTORAGE
+   * 1. SPRÁVA STAVU A CLOUD SYNCHRONIZACE (bez localStorage pro doménová data)
    * ========================================================================== */
-  function isStoragePersistent() {
-    try {
-      const testKey = '__wk_persist_test__';
-      localStorage.setItem(testKey, 'ok');
-      const val = localStorage.getItem(testKey);
-      localStorage.removeItem(testKey);
-      return val === 'ok';
-    } catch (_) {
-      return false;
-    }
-  }
-
   function createFreshSuppChecks(dateStr) {
     const byId = {};
     Object.values(Catalog.SUPPLEMENTS_BY_ID).forEach(supp => {
@@ -126,16 +127,89 @@
 
   function serializeSuppChecksForStorage() {
     ensureTodaySuppChecks();
-    const payload = {
+    return {
       date: appState.suppChecks.date,
       byId: { ...appState.suppChecks.byId }
     };
-    Object.values(Catalog.SUPPLEMENTS_BY_ID).forEach(supp => {
-      if (supp.legacyCheckKey) {
-        payload[supp.legacyCheckKey] = Boolean(appState.suppChecks.byId[supp.id]);
-      }
+  }
+
+  function capObjectEntries(obj, maxEntries = 25) {
+    const out = {};
+    if (!obj || typeof obj !== 'object') return out;
+    Object.keys(obj).slice(0, maxEntries).forEach(k => {
+      out[k] = obj[k];
     });
-    return payload;
+    return out;
+  }
+
+  function serializeFeedingState() {
+    const checks = serializeSuppChecksForStorage();
+    return {
+      style: appState.feedingStyle,
+      mealSchedule: appState.mealSchedule,
+      allowedBrands: Array.isArray(appState.allowedBrands) ? appState.allowedBrands.slice(0, 15) : [],
+      baseBrandFilter: appState.baseBrandFilter,
+      topperBrandFilter: appState.topperBrandFilter,
+      selectedBase: appState.selectedBase,
+      selectedTopper: appState.selectedTopper,
+      topperMode: appState.topperMode,
+      mealType: appState.mealType,
+      bcsOffset: appState.bcsOffset,
+      boost15: appState.boost15,
+      enabledSupplements: capObjectEntries(appState.enabledSupplements, 25),
+      suppTiming: capObjectEntries(appState.suppTiming, 25),
+      selectedPackSizeByBase: capObjectEntries(appState.selectedPackSizeByBase, 25),
+      openContainers: appState.openContainers.slice(0, 6).map(c => ({ ...c })),
+      suppChecks: {
+        date: checks.date,
+        byId: capObjectEntries(checks.byId, 25)
+      }
+    };
+  }
+
+  function applyFeedingConfig(feeding) {
+    if (!feeding || typeof feeding !== 'object') return;
+    if (['mixed', 'kibble', 'cooked', 'wet', 'barf'].includes(feeding.style)) {
+      appState.feedingStyle = feeding.style;
+    }
+    if (Engine.MEAL_SCHEDULES && Engine.MEAL_SCHEDULES[feeding.mealSchedule]) {
+      appState.mealSchedule = feeding.mealSchedule;
+    }
+    appState.allowedBrands = Array.isArray(feeding.allowedBrands)
+      ? feeding.allowedBrands.filter(id => typeof id === 'string')
+      : [];
+    appState.baseBrandFilter = feeding.baseBrandFilter && (feeding.baseBrandFilter === 'all' || Catalog.FOOD_BRANDS[feeding.baseBrandFilter])
+      ? feeding.baseBrandFilter
+      : 'all';
+    appState.topperBrandFilter = feeding.topperBrandFilter && (feeding.topperBrandFilter === 'all' || Catalog.FOOD_BRANDS[feeding.topperBrandFilter])
+      ? feeding.topperBrandFilter
+      : 'all';
+    appState.selectedBase = Catalog.resolveBaseFoodId(feeding.selectedBase);
+    appState.selectedTopper = Catalog.resolveTopperId(feeding.selectedTopper);
+    appState.topperMode = (feeding.selectedTopper !== 'none' && ['none', 'half', 'full'].includes(feeding.topperMode))
+      ? feeding.topperMode
+      : 'none';
+    const sched = Engine.MEAL_SCHEDULES[appState.mealSchedule] || Engine.MEAL_SCHEDULES['2x_60_40'];
+    appState.mealType = sched.some(m => m.key === feeding.mealType) ? feeding.mealType : sched[0].key;
+    if ([-0.10, 0, 0.10].includes(feeding.bcsOffset)) appState.bcsOffset = feeding.bcsOffset;
+    appState.boost15 = Boolean(feeding.boost15);
+    appState.enabledSupplements = (feeding.enabledSupplements && typeof feeding.enabledSupplements === 'object')
+      ? { ...feeding.enabledSupplements }
+      : {};
+    appState.suppTiming = (feeding.suppTiming && typeof feeding.suppTiming === 'object')
+      ? { ...feeding.suppTiming }
+      : {};
+    appState.selectedPackSizeByBase = (feeding.selectedPackSizeByBase && typeof feeding.selectedPackSizeByBase === 'object')
+      ? { ...feeding.selectedPackSizeByBase }
+      : {};
+    appState.openContainers = Array.isArray(feeding.openContainers)
+      ? feeding.openContainers.filter(c => c && c.id && c.name && typeof c.openedAtMs === 'number')
+      : [];
+    if (feeding.suppChecks) {
+      appState.suppChecks = migrateStoredSuppChecks(feeding.suppChecks);
+    } else {
+      ensureTodaySuppChecks();
+    }
   }
 
   function sanitizeWeighingList(list) {
@@ -145,7 +219,7 @@
       .filter(w => w && typeof w.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w.date) &&
         Engine.diffCalendarDays(birthDate, w.date) >= 0 &&
         typeof w.weight === 'number' && !Number.isNaN(w.weight) &&
-        w.weight >= MIN_WEIGHT_KG && w.weight <= MAX_WEIGHT_KG)
+        w.weight >= MIN_WEIGHT_KG && w.weight <= 90.0)
       .map((w, i) => ({
         id: typeof w.id === 'string' && w.id ? w.id : `w-imp-${i}-${w.date}`,
         date: w.date,
@@ -156,121 +230,47 @@
   }
 
   function loadStateFromLocalStorage() {
-    storagePersistent = isStoragePersistent();
     ensureTodaySuppChecks();
-    if (!storagePersistent) return;
+    storagePersistent = Boolean(window.WilliamCloud?.getCurrentUser?.());
+  }
 
-    try {
-      const storedBaseBrand = localStorage.getItem('wk_baseBrandFilter');
-      if (storedBaseBrand && (storedBaseBrand === 'all' || Catalog.FOOD_BRANDS[storedBaseBrand])) {
-        appState.baseBrandFilter = storedBaseBrand;
+  let pendingSignInSave = false;
+  async function saveStateToCloud(promptSignIn = true) {
+    if (!window.WilliamCloud) return false;
+    if (!window.WilliamCloud.getCurrentUser()) {
+      if (!promptSignIn || pendingSignInSave) return false;
+      const pendingSnapshot = serializeFeedingState();
+      pendingSignInSave = true;
+      try {
+        await window.WilliamCloud.ensureSignedIn();
+        applyFeedingConfig(pendingSnapshot);
+        renderBrandControls();
+        populateBaseFoodSelect();
+        populateTopperSelect();
+        updateUI();
+      } catch (_) {
+        return false;
+      } finally {
+        pendingSignInSave = false;
       }
-
-      const storedTopperBrand = localStorage.getItem('wk_topperBrandFilter');
-      if (storedTopperBrand && (storedTopperBrand === 'all' || Catalog.FOOD_BRANDS[storedTopperBrand])) {
-        appState.topperBrandFilter = storedTopperBrand;
-      }
-
-      const storedBase = localStorage.getItem('wk_kibble');
-      if (storedBase) appState.selectedBase = Catalog.resolveBaseFoodId(storedBase);
-
-      const storedTopper = localStorage.getItem('wk_topper');
-      if (storedTopper) appState.selectedTopper = Catalog.resolveTopperId(storedTopper);
-
-      const storedMode = localStorage.getItem('wk_topperMode');
-      if (storedMode === 'none' || storedMode === 'half' || storedMode === 'full') {
-        appState.topperMode = storedMode;
-      }
-      if (appState.selectedTopper === 'none') {
-        appState.topperMode = 'none';
-      }
-
-      const storedMeal = localStorage.getItem('wk_mealType');
-      if (storedMeal === 'bf' || storedMeal === 'dn') {
-        appState.mealType = storedMeal;
-      }
-
-      const storedBcs = localStorage.getItem('wk_bcsOffset');
-      if (storedBcs !== null && !Number.isNaN(parseFloat(storedBcs))) {
-        const parsedBcs = parseFloat(storedBcs);
-        if ([-0.10, 0, 0.10].includes(parsedBcs)) appState.bcsOffset = parsedBcs;
-      }
-
-      const storedBoost = localStorage.getItem('wk_boost15');
-      if (storedBoost !== null) appState.boost15 = (storedBoost === 'true');
-
-      const storedEnabledSupps = localStorage.getItem('wk_enabledSupplements');
-      if (storedEnabledSupps) {
-        const parsedEnabled = JSON.parse(storedEnabledSupps);
-        if (parsedEnabled && typeof parsedEnabled === 'object') {
-          appState.enabledSupplements = parsedEnabled;
-        }
-      }
-
-      const storedSuppTiming = localStorage.getItem('wk_suppTiming');
-      if (storedSuppTiming) {
-        const parsedTiming = JSON.parse(storedSuppTiming);
-        if (parsedTiming && typeof parsedTiming === 'object') {
-          appState.suppTiming = parsedTiming;
-        }
-      }
-
-      const storedPackSizes = localStorage.getItem('wk_packSizes');
-      if (storedPackSizes) {
-        const parsedPacks = JSON.parse(storedPackSizes);
-        if (parsedPacks && typeof parsedPacks === 'object') {
-          appState.selectedPackSizeByBase = parsedPacks;
-        }
-      }
-
-      const storedOpenContainers = localStorage.getItem('wk_openContainers');
-      if (storedOpenContainers) {
-        const parsedOpen = JSON.parse(storedOpenContainers);
-        if (Array.isArray(parsedOpen)) {
-          appState.openContainers = parsedOpen.filter(c => c && c.id && c.name && typeof c.openedAtMs === 'number');
-        }
-      }
-
-      const storedWeighings = localStorage.getItem('wk_weighings');
-      if (storedWeighings) {
-        const sanitized = sanitizeWeighingList(JSON.parse(storedWeighings));
-        if (sanitized.length > 0) {
-          appState.weighings = sanitized;
-        }
-      }
-
-      const storedSupp = localStorage.getItem('wk_suppChecks');
-      if (storedSupp) {
-        appState.suppChecks = migrateStoredSuppChecks(JSON.parse(storedSupp));
-      }
-    } catch (_) {
-      storagePersistent = false;
     }
-    ensureTodaySuppChecks();
+    const activeDogId = window.WilliamCloud.getActiveDogId() || getActiveDogProfile().id;
+    if (!activeDogId) return false;
+    try {
+      await window.WilliamCloud.saveDogProfileAndFeeding(activeDogId, {
+        feeding: serializeFeedingState()
+      });
+      storagePersistent = true;
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function saveStateToLocalStorage() {
-    if (!storagePersistent) return false;
-    try {
-      localStorage.setItem('wk_baseBrandFilter', appState.baseBrandFilter);
-      localStorage.setItem('wk_topperBrandFilter', appState.topperBrandFilter);
-      localStorage.setItem('wk_kibble', appState.selectedBase);
-      localStorage.setItem('wk_topper', appState.selectedTopper);
-      localStorage.setItem('wk_topperMode', appState.topperMode);
-      localStorage.setItem('wk_mealType', appState.mealType);
-      localStorage.setItem('wk_bcsOffset', String(appState.bcsOffset));
-      localStorage.setItem('wk_boost15', String(appState.boost15));
-      localStorage.setItem('wk_enabledSupplements', JSON.stringify(appState.enabledSupplements));
-      localStorage.setItem('wk_suppTiming', JSON.stringify(appState.suppTiming));
-      localStorage.setItem('wk_packSizes', JSON.stringify(appState.selectedPackSizeByBase));
-      localStorage.setItem('wk_openContainers', JSON.stringify(appState.openContainers));
-      localStorage.setItem('wk_weighings', JSON.stringify(appState.weighings));
-      localStorage.setItem('wk_suppChecks', JSON.stringify(serializeSuppChecksForStorage()));
-      return true;
-    } catch (_) {
-      storagePersistent = false;
-      return false;
-    }
+    // Cloud-backed persistence only; deferred sign-in prompts on first change
+    saveStateToCloud(true);
+    return Boolean(window.WilliamCloud?.getCurrentUser?.());
   }
 
   /* ==========================================================================
@@ -285,8 +285,44 @@
       .replace(/'/g, '&#39;');
   }
 
+  function renderMealButtons() {
+    const group = document.getElementById('meal-selector-group');
+    if (!group) return;
+    const scheduleKey = Engine.MEAL_SCHEDULES?.[appState.mealSchedule] ? appState.mealSchedule : '2x_60_40';
+    const meals = Engine.MEAL_SCHEDULES[scheduleKey];
+    if (!meals.some(m => m.key === appState.mealType)) {
+      appState.mealType = meals[0].key;
+    }
+
+    group.className = meals.length === 1 ? 'seg-grid-1' : (meals.length === 3 ? 'seg-grid-3' : 'seg-grid-2');
+    group.innerHTML = '';
+    meals.forEach(m => {
+      const btn = document.createElement('button');
+      const isSelected = appState.mealType === m.key;
+      btn.type = 'button';
+      btn.className = `choice-btn${isSelected ? ' active' : ''}`;
+      btn.id = `btn-meal-${m.key}`;
+      btn.setAttribute('data-meal-key', m.key);
+      btn.setAttribute('aria-pressed', String(isSelected));
+      const titleSpan = document.createElement('span');
+      titleSpan.textContent = m.label;
+      const subSpan = document.createElement('span');
+      subSpan.className = 'choice-sub';
+      subSpan.textContent = `${Math.round(m.share * 100)} % denní dávky`;
+      btn.appendChild(titleSpan);
+      btn.appendChild(subSpan);
+      btn.addEventListener('click', () => {
+        appState.mealType = m.key;
+        saveStateToLocalStorage();
+        updateUI();
+      });
+      group.appendChild(btn);
+    });
+  }
+
   function renderBrandControls() {
-    const activeBrands = Catalog.getActiveFoodBrands();
+    const allowed = appState.allowedBrands;
+    const activeBrands = Catalog.getActiveFoodBrands(allowed);
     const isMultiBrand = activeBrands.length > 1;
 
     const baseBadge = document.getElementById('base-brand-badge');
@@ -321,17 +357,18 @@
       activeBrands.forEach(b => {
         const opt = document.createElement('option');
         opt.value = b.id;
-        opt.textContent = `${b.name} (${b.country})`;
+        opt.textContent = b.country ? `${b.name} (${b.country})` : b.name;
         sel.appendChild(opt);
       });
       sel.value = idx === 0 ? appState.baseBrandFilter : appState.topperBrandFilter;
+      if (!sel.value) sel.value = 'all';
     });
   }
 
   function populateBaseFoodSelect() {
     const kibbleSelect = document.getElementById('kibble-select');
     kibbleSelect.innerHTML = '';
-    const groups = Catalog.getBaseFoodGroups(appState.baseBrandFilter);
+    const groups = Catalog.getBaseFoodGroups(appState.baseBrandFilter, appState.allowedBrands);
 
     let foundSelected = false;
     let firstOptionId = null;
@@ -359,7 +396,7 @@
   function populateTopperSelect() {
     const topperSelect = document.getElementById('topper-select');
     topperSelect.innerHTML = '';
-    const groups = Catalog.getTopperGroups(appState.topperBrandFilter);
+    const groups = Catalog.getTopperGroups(appState.topperBrandFilter, appState.allowedBrands);
 
     let foundSelected = false;
 
@@ -396,7 +433,7 @@
   /* ==========================================================================
    * 3. DYNAMICKÉ VYKRESLOVÁNÍ DOPLŇKŮ, MIKRONUTRIENTŮ, ZÁSOB A 48H ČERSTVOSTI
    * ========================================================================== */
-  function renderSupplementsUI(mealSupplements, isBreakfast) {
+  function renderSupplementsUI(mealSupplements, mealObj) {
     ensureTodaySuppChecks();
     const cardEl = document.getElementById('supplements-meal-card');
     const titleEl = document.getElementById('supplements-card-title');
@@ -408,6 +445,10 @@
 
     const thisMealItems = mealSupplements.itemsForThisMeal;
     const otherMealItems = mealSupplements.itemsForOtherMeal;
+    const mealKey = mealObj?.key || 'bf';
+    const mealWord = mealKey === 'bf'
+      ? (appState.mealSchedule === '1x_100' ? 'k denní dávce' : 'ke snídani')
+      : (mealKey === 'lunch' ? 'k obědu' : 'k večeři');
 
     if (thisMealItems.length === 0) {
       cardEl.style.display = 'none';
@@ -415,8 +456,7 @@
       if (otherMealItems.length > 0) {
         const brandNames = [...new Set(otherMealItems.map(s => Catalog.SUPPLEMENT_BRANDS[s.brandId]?.name).filter(Boolean))];
         const suppNames = otherMealItems.map(s => s.name).join(', ');
-        const targetMealWord = isBreakfast ? 'k večeři' : 'ke snídani';
-        otherNoteTextEl.textContent = `Doplňky ${brandNames.join(', ')} (${suppNames}) jsou nastaveny ${targetMealWord}.`;
+        otherNoteTextEl.textContent = `Doplňky ${brandNames.join(', ')} (${suppNames}) jsou nastaveny k jiné porci.`;
       } else {
         otherNoteTextEl.textContent = 'K této porci nejsou zapnuty žádné doplňky stravy.';
       }
@@ -427,7 +467,6 @@
     otherNoteEl.style.display = 'none';
     cardEl.style.display = 'flex';
     const brandNames = [...new Set(thisMealItems.map(it => Catalog.SUPPLEMENT_BRANDS[it.supplement.brandId]?.name).filter(Boolean))];
-    const mealWord = isBreakfast ? 'ke snídani' : 'k večeři';
     titleEl.textContent = `Doplňky ${mealWord}${brandNames.length ? ` · ${brandNames.join(', ')}` : ''}`;
 
     rowsContainer.innerHTML = '';
@@ -672,17 +711,33 @@
   function renderSupplementSettingsDialog() {
     const listEl = document.getElementById('supp-settings-list');
     const countEl = document.getElementById('supp-dialog-count');
+    const tabsEl = document.getElementById('supp-dialog-brand-tabs');
+    const dogMeta = getActiveDogMeta();
     const todayStr = Engine.getTodayLocalDate();
-    const ageWeeks = Engine.getAgeInWeeks(todayStr);
-    const weightKg = Engine.getProjectedWeight(todayStr, appState.weighings);
+    const ageWeeks = Engine.getAgeInWeeks(todayStr, dogMeta.birthDate);
+    const weightKg = Engine.getProjectedWeight(todayStr, appState.weighings, dogMeta.birthDate, dogMeta);
 
-    ['all', 'canislab', 'yoggies'].forEach(brand => {
-      const btn = document.getElementById(`btn-supp-brand-${brand}`);
-      if (btn) {
-        btn.classList.toggle('active', appState.suppDialogBrand === brand);
-        btn.setAttribute('aria-pressed', String(appState.suppDialogBrand === brand));
-      }
-    });
+    const suppBrands = Object.values(Catalog.SUPPLEMENT_BRANDS);
+    if (appState.suppDialogBrand !== 'all' && !Catalog.SUPPLEMENT_BRANDS[appState.suppDialogBrand]) {
+      appState.suppDialogBrand = 'all';
+    }
+    if (tabsEl) {
+      tabsEl.innerHTML = '';
+      [{ id: 'all', name: 'Vše' }, ...suppBrands].forEach(b => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isActive = appState.suppDialogBrand === b.id;
+        btn.className = `pack-pill${isActive ? ' active' : ''}`;
+        btn.setAttribute('data-supp-brand', b.id);
+        btn.setAttribute('aria-pressed', String(isActive));
+        btn.textContent = b.name;
+        btn.addEventListener('click', () => {
+          appState.suppDialogBrand = b.id;
+          renderSupplementSettingsDialog();
+        });
+        tabsEl.appendChild(btn);
+      });
+    }
 
     const allSupps = Object.values(Catalog.SUPPLEMENTS_BY_ID);
     const activeCount = Catalog.getActiveSupplements(appState.enabledSupplements).length;
@@ -848,19 +903,28 @@
 
   function updateUI(skipVetRender = false) {
     const profile = getActiveDogProfile();
-    const birthDate = profile.birthDate || Engine.BIRTH_DATE_STR;
+    const dogMeta = getActiveDogMeta();
+    const birthDate = dogMeta.birthDate;
     const todayStr = Engine.getTodayLocalDate();
     const ageWeeks = Engine.getAgeInWeeks(todayStr, birthDate);
-    const projectedKg = Engine.getProjectedWeight(todayStr, appState.weighings, birthDate);
+    const projectedKg = Engine.getProjectedWeight(todayStr, appState.weighings, birthDate, dogMeta);
+    const adultKg = Engine.estimateAdultWeight(appState.weighings, birthDate, dogMeta);
     const dailyKcal = Engine.calculateDailyKcalTarget(
       todayStr,
       appState.weighings,
       appState.bcsOffset,
       appState.boost15,
-      birthDate
+      birthDate,
+      dogMeta
     );
-    const isBreakfast = appState.mealType === 'bf';
-    const mealShare = isBreakfast ? 0.60 : 0.40;
+    const scheduleKey = Engine.MEAL_SCHEDULES?.[appState.mealSchedule] ? appState.mealSchedule : '2x_60_40';
+    const scheduleMeals = Engine.MEAL_SCHEDULES[scheduleKey];
+    let mealObj = scheduleMeals.find(m => m.key === appState.mealType);
+    if (!mealObj) {
+      mealObj = scheduleMeals[0];
+      appState.mealType = mealObj.key;
+    }
+    const mealShare = mealObj.share;
     const mealTargetKcal = dailyKcal * mealShare;
 
     // 1. Hlavička (dynamicky napojená na aktivní profil psa)
@@ -876,8 +940,7 @@
     document.getElementById('status-kcal').textContent = `${Math.round(dailyKcal)} kcal`;
 
     // 2. Přepínače porce a +15 %
-    setChoiceButtonState(document.getElementById('btn-meal-bf'), isBreakfast);
-    setChoiceButtonState(document.getElementById('btn-meal-dn'), !isBreakfast);
+    renderMealButtons();
 
     const boostBtn = document.getElementById('btn-boost-15');
     boostBtn.classList.toggle('active', appState.boost15);
@@ -890,14 +953,17 @@
       activeSupps,
       projectedKg,
       ageWeeks,
-      appState.mealType,
+      mealObj.key,
       mealShare,
-      appState.suppTiming
+      appState.suppTiming,
+      scheduleKey
     );
 
     // 4. Bezpečná gramáž ochucovadla a hlavního krmiva
     const mainObj = Catalog.BASE_FOODS_BY_ID[Catalog.resolveBaseFoodId(appState.selectedBase)];
     const topperObj = Catalog.TOPPERS_BY_ID[Catalog.resolveTopperId(appState.selectedTopper)];
+
+    if (!mainObj) return;
 
     const safety = Engine.computeMaxSafeTopperGrams(
       mainObj,
@@ -906,12 +972,13 @@
       projectedKg,
       ageWeeks,
       mealShare,
-      mealSupplements.totals
+      mealSupplements.totals,
+      adultKg
     );
 
     const maxSafeG = safety.maxSafeGrams;
     const halfSafeG = Math.round(maxSafeG * 0.5);
-    const isNoneTopper = topperObj.category === 'none';
+    const isNoneTopper = !topperObj || topperObj.category === 'none';
 
     if (!isNoneTopper && maxSafeG === 0 && appState.topperMode !== 'none') {
       appState.topperMode = 'none';
@@ -936,7 +1003,7 @@
     if (appState.topperMode === 'full') actualTopperG = maxSafeG;
 
     const foodTargetKcal = Math.max(0, mealTargetKcal - mealSupplements.totals.kcal);
-    const topperKcal = (actualTopperG / 100.0) * topperObj.kcal;
+    const topperKcal = (!isNoneTopper) ? (actualTopperG / 100.0) * topperObj.kcal : 0;
     const remKcal = Math.max(0, foodTargetKcal - topperKcal);
     const rawMainG = (remKcal / mainObj.kcal) * 100.0;
     const roundedMainG = Math.round(rawMainG);
@@ -948,7 +1015,8 @@
       topperObj,
       actualTopperG,
       mealSupplements.totals,
-      ageWeeks
+      ageWeeks,
+      adultKg
     );
 
     const dailyMainG = rawMainG / mealShare;
@@ -960,11 +1028,12 @@
       dailyTopperG,
       activeSupps,
       projectedKg,
-      ageWeeks
+      ageWeeks,
+      adultKg
     );
 
     // 6. Výpis výsledku
-    const baseMealLabel = isBreakfast ? 'Snídaně · 60 %' : 'Večeře · 40 %';
+    const baseMealLabel = `${mealObj.label} · ${Math.round(mealShare * 100)} %`;
     document.getElementById('readout-meal-label').textContent = appState.boost15
       ? `${baseMealLabel} · +15 %`
       : baseMealLabel;
@@ -984,7 +1053,7 @@
     }
 
     // 7. Doplňky stravy, mikronutrienty a zásoby / 48h čerstvost
-    renderSupplementsUI(mealSupplements, isBreakfast);
+    renderSupplementsUI(mealSupplements, mealObj);
     renderMicronutrientsPanel(microEval);
     renderPantryPanel(mainObj, dailyMainG, topperObj);
 
@@ -999,7 +1068,7 @@
     if (microEval.highCount > 0) {
       badgeEl.className = 'status-banner danger';
       badgeTextEl.textContent = `Pozor na předávkování mikronutrienty (${microEval.highCount}× nad limitem FEDIAF) · Ca:P ${ratioDisplay} : 1`;
-    } else if (mainObj.isCooked) {
+    } else if (mainObj.isCooked && !evalInfo.norms.isAdult) {
       if (evalInfo.severity === 'danger') {
         badgeEl.className = 'status-banner danger';
         badgeTextEl.textContent = `Nevyvážené pro trvalý růst štěněte · Ca:P ${ratioDisplay} : 1 (${stageText})`;
@@ -1009,15 +1078,15 @@
       }
     } else if (evalInfo.severity === 'danger') {
       badgeEl.className = 'status-banner danger';
-      badgeTextEl.textContent = `Mimo minerální normu štěněte · Ca:P ${ratioDisplay} : 1 (${stageText})`;
+      badgeTextEl.textContent = `Mimo minerální normu · Ca:P ${ratioDisplay} : 1 (${stageText})`;
     } else {
       badgeEl.className = 'status-banner';
-      badgeTextEl.textContent = `V normě pro kosti a páteř · Ca:P ${ratioDisplay} : 1 (${stageText})`;
+      badgeTextEl.textContent = `V normě · Ca:P ${ratioDisplay} : 1 (${stageText})`;
     }
 
     const minAgeReq = Math.max(
       mainObj.minRecommendedAgeWeeks || 8,
-      actualTopperG > 0 ? (topperObj.minRecommendedAgeWeeks || 8) : 8
+      (!isNoneTopper && actualTopperG > 0) ? (topperObj.minRecommendedAgeWeeks || 8) : 8
     );
     document.getElementById('varna-warning').style.display = (ageWeeks < minAgeReq) ? 'flex' : 'none';
 
@@ -1029,7 +1098,7 @@
     const { stagnated } = Engine.analyzeGrowthTrend(appState.weighings, birthDate);
     document.getElementById('stagnation-alert').style.display = stagnated ? 'flex' : 'none';
 
-    const waltham = Engine.checkWalthamRapidGain(appState.weighings, birthDate);
+    const waltham = Engine.checkWalthamRapidGain(appState.weighings, birthDate, dogMeta);
     const walthamBox = document.getElementById('waltham-alert');
     if (waltham.warning) {
       walthamBox.style.display = 'flex';
@@ -1085,7 +1154,7 @@
     updateUI();
   }
 
-  function upsertWeighingData(dateInput, weightInput, noteInput) {
+  async function upsertWeighingData(dateInput, weightInput, noteInput) {
     const birthDate = getActiveBirthDate();
     if (!dateInput || !/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) {
       return { ok: false, reason: 'Vyberte platné datum vážení.' };
@@ -1098,16 +1167,27 @@
     if (Engine.diffCalendarDays(todayStr, dateInput) > 1) {
       return { ok: false, reason: 'Nelze zadat vážení do budoucnosti.' };
     }
-    if (Number.isNaN(weightInput) || weightInput < MIN_WEIGHT_KG || weightInput > MAX_WEIGHT_KG) {
-      return { ok: false, reason: 'Zadejte hmotnost v rozmezí 0,40 až 15,00 kg.' };
+    if (Number.isNaN(weightInput) || weightInput < MIN_WEIGHT_KG || weightInput > 90.0) {
+      return { ok: false, reason: 'Zadejte hmotnost v rozmezí 0,40 až 90,00 kg.' };
     }
 
+    const existing = appState.weighings.find(w => w.date === dateInput);
     const newRecord = {
-      id: 'w-' + Date.now(),
+      id: existing ? existing.id : ('w_' + dateInput),
       date: dateInput,
       weight: parseFloat(weightInput.toFixed(2)),
       note: (noteInput || '').trim().slice(0, 140) || `Vážení (${Math.round(Engine.getAgeInWeeks(dateInput, birthDate))}. týden)`
     };
+
+    if (window.WilliamCloud) {
+      try {
+        await window.WilliamCloud.ensureSignedIn();
+        const activeDogId = window.WilliamCloud.getActiveDogId() || getActiveDogProfile().id;
+        await window.WilliamCloud.upsertWeighing(activeDogId, newRecord);
+      } catch (_) {
+        return { ok: false, reason: 'Nepodařilo se uložit vážení.' };
+      }
+    }
 
     const existingIndex = appState.weighings.findIndex(w => w.date === dateInput);
     if (existingIndex >= 0) {
@@ -1117,19 +1197,18 @@
     }
 
     appState.weighings.sort((a, b) => a.date.localeCompare(b.date));
-    const saved = saveStateToLocalStorage();
     updateUI();
-    return { ok: true, saved };
+    return { ok: true, saved: true };
   }
 
-  function addWeighingRecord(event) {
+  async function addWeighingRecord(event) {
     if (event) event.preventDefault();
     const dateInput = document.getElementById('input-weigh-date').value;
     const rawWeightStr = document.getElementById('input-weigh-kg').value.replace(',', '.');
     const weightInput = parseFloat(rawWeightStr);
     const noteInput = document.getElementById('input-weigh-note').value.trim();
 
-    const result = upsertWeighingData(dateInput, weightInput, noteInput);
+    const result = await upsertWeighingData(dateInput, weightInput, noteInput);
     if (!result.ok) {
       showToast(result.reason);
       return;
@@ -1137,16 +1216,24 @@
 
     document.getElementById('input-weigh-kg').value = '';
     document.getElementById('input-weigh-note').value = '';
-    showToast(result.saved ? 'Vážení uloženo.' : 'Vážení uloženo pouze pro tuto relaci.');
+    showToast('Vážení uloženo a synchronizováno.');
   }
 
-  function deleteWeighingRecord(id) {
+  async function deleteWeighingRecord(id) {
     if (appState.weighings.length <= 1) {
       showToast('Poslední záznam vážení nelze odstranit.');
       return;
     }
+    if (window.WilliamCloud) {
+      try {
+        await window.WilliamCloud.ensureSignedIn();
+        const activeDogId = window.WilliamCloud.getActiveDogId() || getActiveDogProfile().id;
+        await window.WilliamCloud.deleteWeighing(activeDogId, id);
+      } catch (_) {
+        return;
+      }
+    }
     appState.weighings = appState.weighings.filter(w => w.id !== id);
-    saveStateToLocalStorage();
     updateUI();
     showToast('Záznam odstraněn.');
   }
@@ -1199,9 +1286,10 @@
   }
 
   function renderGrowthChart(weighings) {
-    const birthDate = getActiveBirthDate();
+    const dogMeta = getActiveDogMeta();
+    const birthDate = dogMeta.birthDate;
     const svg = document.getElementById('growth-svg');
-    const adultKg = Engine.estimateAdultWeight(weighings, birthDate);
+    const adultKg = Engine.estimateAdultWeight(weighings, birthDate, dogMeta);
     document.getElementById('chart-adult-kg').textContent = `~${adultKg.toFixed(2).replace('.', ',')} kg`;
 
     const svgWidth = 380;
@@ -1212,9 +1300,9 @@
 
     const minW = 8;
     const maxW = 52;
-    const minKg = 0.5;
+    const minKg = adultKg > 15 ? 1.0 : 0.5;
     const maxObserved = weighings.reduce((mx, w) => Math.max(mx, w.weight), 0);
-    const maxKg = Math.max(5.5, Math.ceil(Math.max(adultKg, maxObserved) + 0.5));
+    const maxKg = Math.max(5.5, Math.ceil(Math.max(adultKg, maxObserved) * 1.15));
 
     function getX(w) {
       return padding.left + ((w - minW) / (maxW - minW)) * chartW;
@@ -1243,7 +1331,7 @@
     // Projekční křivka FEDIAF 2025
     let curvePath = '';
     for (let w = minW; w <= maxW; w += 0.5) {
-      const projKg = Engine.getProjectedWeightAtWeeks(w, weighings, birthDate);
+      const projKg = Engine.getProjectedWeightAtWeeks(w, weighings, birthDate, dogMeta);
       const x = getX(w);
       const y = getY(projKg);
       curvePath += (w === minW ? `M ${x.toFixed(2)} ${y.toFixed(2)}` : ` L ${x.toFixed(2)} ${y.toFixed(2)}`);
@@ -1280,7 +1368,7 @@
     const todayStr = Engine.getTodayLocalDate();
     const todayAge = Engine.getAgeInWeeks(todayStr, birthDate);
     if (todayAge >= minW && todayAge <= maxW) {
-      const todayKg = Engine.getProjectedWeight(todayStr, weighings, birthDate);
+      const todayKg = Engine.getProjectedWeight(todayStr, weighings, birthDate, dogMeta);
       const xToday = getX(todayAge);
       const yToday = getY(todayKg);
       svgInner += `<line x1="${xToday.toFixed(2)}" y1="${padding.top}" x2="${xToday.toFixed(2)}" y2="${padding.top + chartH}" stroke="var(--ink-faint)" stroke-width="1" stroke-dasharray="2,2"/>`;
@@ -1290,68 +1378,8 @@
     svg.innerHTML = svgInner;
   }
 
-  function encodePartnerPayload(payload) {
-    const jsonStr = JSON.stringify(payload);
-    return btoa(encodeURIComponent(jsonStr));
-  }
-
-  function decodePartnerPayload(encoded) {
-    const jsonStr = decodeURIComponent(atob(encoded));
-    return JSON.parse(jsonStr);
-  }
-
-  async function shareWeighingsWithPartner() {
-    try {
-      const payload = {
-        w: appState.weighings,
-        b: appState.bcsOffset
-      };
-      const encoded = encodePartnerPayload(payload);
-      const url = `${window.location.origin}${window.location.pathname}?w=${encodeURIComponent(encoded)}`;
-
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
-        await navigator.clipboard.writeText(url);
-      } else {
-        const dummy = document.createElement('input');
-        dummy.value = url;
-        dummy.setAttribute('readonly', '');
-        dummy.style.position = 'fixed';
-        dummy.style.opacity = '0';
-        document.body.appendChild(dummy);
-        dummy.select();
-        document.execCommand('copy');
-        document.body.removeChild(dummy);
-      }
-
-      showToast('Synchronizační odkaz zkopírován do schránky.');
-    } catch (_) {
-      showToast('Nepodařilo se zkopírovat odkaz.');
-    }
-  }
-
   function checkPartnerUrlImport() {
-    try {
-      const urlParams = new URLSearchParams(window.location.search);
-      const wParam = urlParams.get('w');
-      if (!wParam) return;
-
-      const parsed = decodePartnerPayload(wParam);
-      if (parsed && Array.isArray(parsed.w)) {
-        const sanitized = sanitizeWeighingList(parsed.w);
-        if (sanitized.length > 0) {
-          appState.weighings = sanitized;
-          if ([-0.10, 0, 0.10].includes(parsed.b)) {
-            appState.bcsOffset = parsed.b;
-          }
-          saveStateToLocalStorage();
-          showToast('Historie vážení byla synchronizována z odkazu.');
-          const cleanUrl = `${window.location.origin}${window.location.pathname}`;
-          window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
-        }
-      }
-    } catch (e) {
-      console.warn('Nelze načíst data z URL parametru ?w=', e);
-    }
+    // Cloud sync handles sharing across devices; legacy ?w= links are safely ignored.
   }
 
   function showToast(msg) {
@@ -1390,7 +1418,692 @@
   }
 
   /* ==========================================================================
-   * 7. INICIALIZACE A POSLUCHAČE UDÁLOSTÍ
+   * 7. DIALOGY: KRMMÝ REŽIM / NOVÝ PES, SDÍLENÍ A SPRÁVA KATALOGU
+   * ========================================================================== */
+  let frDialogState = { isNewDog: false, forceOnboarding: false };
+  let sharingDraft = { dogId: null, joinPolicy: 'all_authenticated', invitedEmails: [] };
+  let catMgrState = { tab: 'brands', editingId: null, search: '' };
+
+  function renderHeaderDogsAndAuth(authSnap) {
+    const signInBtn = document.getElementById('btn-google-signin');
+    const userChip = document.getElementById('auth-user-chip');
+    const userLabel = document.getElementById('auth-user-label');
+    const syncDot = document.getElementById('auth-sync-dot');
+    const previewBanner = document.getElementById('auth-preview-banner');
+    const storageWarn = document.getElementById('storage-warning');
+
+    const signedIn = Boolean(authSnap && authSnap.user);
+    if (signInBtn) signInBtn.hidden = signedIn;
+    if (userChip) userChip.hidden = !signedIn;
+    if (userLabel && authSnap?.user) {
+      userLabel.textContent = authSnap.user.displayName || authSnap.user.email || 'Přihlášen';
+    }
+    if (syncDot) {
+      syncDot.className = `sync-dot ${authSnap?.syncStatus || ''}`.trim();
+      syncDot.title = authSnap?.syncStatus === 'synced'
+        ? 'Synchronizováno'
+        : (authSnap?.syncStatus === 'syncing' ? 'Synchronizace…' : 'Nepřihlášeno');
+    }
+    if (previewBanner) {
+      previewBanner.hidden = signedIn;
+      previewBanner.style.display = signedIn ? 'none' : 'flex';
+    }
+    if (storageWarn) {
+      storageWarn.style.display = signedIn ? 'none' : 'flex';
+    }
+  }
+
+  function renderHeaderDogSwitcher(dogs, activeId) {
+    const wrap = document.getElementById('header-dog-wrap');
+    const sel = document.getElementById('header-dog-select');
+    if (!wrap || !sel) return;
+    if (!Array.isArray(dogs) || dogs.length <= 1) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    sel.innerHTML = '';
+    dogs.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.id;
+      opt.textContent = d.name || d.id;
+      sel.appendChild(opt);
+    });
+    sel.value = activeId || dogs[0].id;
+  }
+
+  function populateFeedingRegimeFoodSelects(selectedBaseId, selectedTopperId) {
+    const allowedCheckboxes = document.querySelectorAll('#fr-allowed-brands input[type="checkbox"]:checked');
+    const allowed = Array.from(allowedCheckboxes).map(el => el.value);
+    const baseSel = document.getElementById('fr-default-base');
+    const topSel = document.getElementById('fr-default-topper');
+    if (baseSel) {
+      baseSel.innerHTML = '';
+      Catalog.getBaseFoodGroups('all', allowed).forEach(g => {
+        const og = document.createElement('optgroup');
+        og.label = g.groupLabel;
+        g.items.forEach(it => {
+          const opt = document.createElement('option');
+          opt.value = it.id;
+          opt.textContent = it.name;
+          og.appendChild(opt);
+        });
+        baseSel.appendChild(og);
+      });
+      if (selectedBaseId) baseSel.value = selectedBaseId;
+      if (!baseSel.value && baseSel.options.length > 0) baseSel.selectedIndex = 0;
+    }
+    if (topSel) {
+      topSel.innerHTML = '';
+      Catalog.getTopperGroups('all', allowed).forEach(g => {
+        g.items.forEach(it => {
+          const opt = document.createElement('option');
+          opt.value = it.id;
+          opt.textContent = it.name;
+          topSel.appendChild(opt);
+        });
+      });
+      topSel.value = selectedTopperId || 'none';
+      if (!topSel.value) topSel.value = 'none';
+    }
+  }
+
+  function openFeedingRegimeDialog({ isNewDog = false, forceOnboarding = false } = {}) {
+    const dlg = document.getElementById('dialog-feeding-regime');
+    if (!dlg) return;
+    frDialogState = { isNewDog: Boolean(isNewDog), forceOnboarding: Boolean(forceOnboarding) };
+
+    const titleEl = document.getElementById('dialog-feeding-regime-title');
+    const leadEl = document.getElementById('fr-lead-text');
+    const newFields = document.getElementById('fr-new-dog-fields');
+    const submitBtn = document.getElementById('btn-fr-submit');
+    const cancelBtn = document.getElementById('btn-fr-cancel');
+
+    titleEl.textContent = isNewDog ? 'Nový pes – Jak a čím krmím' : 'Krmný režim – Jak a čím krmím';
+    leadEl.textContent = isNewDog
+      ? 'Založte profil psa a zvolte jeho krmný režim, rozvrh porcí i preferované značky.'
+      : 'Nastavte způsob krmení, rozdělení denních porcí a oblíbené značky pro aktivního psa.';
+    newFields.hidden = !isNewDog;
+    submitBtn.textContent = isNewDog ? 'Vytvořit profil psa' : 'Uložit krmný režim';
+    if (cancelBtn) cancelBtn.hidden = forceOnboarding;
+    dlg.setAttribute('closedby', forceOnboarding ? 'none' : 'any');
+
+    const profile = getActiveDogProfile();
+    if (isNewDog) {
+      document.getElementById('fr-dog-name').value = '';
+      document.getElementById('fr-dog-breed').value = '';
+      document.getElementById('fr-dog-birth').value = Engine.getTodayLocalDate();
+      document.getElementById('fr-dog-sex').value = 'male';
+      document.getElementById('fr-dog-weight').value = '';
+      document.getElementById('fr-dog-adult-kg').value = '';
+      document.getElementById('fr-dog-neutered').checked = false;
+      document.getElementById('fr-style').value = 'mixed';
+      document.getElementById('fr-schedule').value = '2x_60_40';
+      document.getElementById('fr-activity').value = 'puppy_standard';
+    } else {
+      document.getElementById('fr-style').value = appState.feedingStyle || 'mixed';
+      document.getElementById('fr-schedule').value = appState.mealSchedule || '2x_60_40';
+      document.getElementById('fr-activity').value = profile.activityLevel || 'puppy_standard';
+    }
+
+    const brandsWrap = document.getElementById('fr-allowed-brands');
+    brandsWrap.innerHTML = '';
+    const activeBrands = Object.values(Catalog.FOOD_BRANDS);
+    const currentAllowed = isNewDog ? [] : (appState.allowedBrands || []);
+    activeBrands.forEach(b => {
+      const lbl = document.createElement('label');
+      lbl.className = 'brand-check-card';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = b.id;
+      cb.checked = currentAllowed.includes(b.id);
+      cb.addEventListener('change', () => {
+        populateFeedingRegimeFoodSelects(
+          document.getElementById('fr-default-base').value,
+          document.getElementById('fr-default-topper').value
+        );
+      });
+      const txt = document.createElement('span');
+      txt.textContent = b.name;
+      lbl.appendChild(cb);
+      lbl.appendChild(txt);
+      brandsWrap.appendChild(lbl);
+    });
+
+    populateFeedingRegimeFoodSelects(
+      isNewDog ? '' : appState.selectedBase,
+      isNewDog ? 'none' : appState.selectedTopper
+    );
+
+    dlg.returnValue = '';
+    dlg.showModal();
+  }
+
+  async function handleSaveFeedingRegime(e) {
+    e.preventDefault();
+    const style = document.getElementById('fr-style').value;
+    const mealSchedule = document.getElementById('fr-schedule').value;
+    const activityLevel = document.getElementById('fr-activity').value;
+    const allowedBrands = Array.from(document.querySelectorAll('#fr-allowed-brands input[type="checkbox"]:checked')).map(el => el.value).slice(0, 15);
+    const selectedBase = document.getElementById('fr-default-base').value || appState.selectedBase;
+    const selectedTopper = document.getElementById('fr-default-topper').value || 'none';
+    const sched = Engine.MEAL_SCHEDULES[mealSchedule] || Engine.MEAL_SCHEDULES['2x_60_40'];
+
+    if (frDialogState.isNewDog) {
+      const name = document.getElementById('fr-dog-name').value.trim();
+      const birthDate = document.getElementById('fr-dog-birth').value;
+      const weightVal = parseFloat(String(document.getElementById('fr-dog-weight').value).replace(',', '.'));
+      const adultVal = parseFloat(String(document.getElementById('fr-dog-adult-kg').value || '0').replace(',', '.'));
+      if (!name) {
+        document.getElementById('fr-dog-name').focus();
+        showToast('Zadejte jméno psa.');
+        return;
+      }
+      if (!birthDate) {
+        document.getElementById('fr-dog-birth').focus();
+        showToast('Zadejte datum narození.');
+        return;
+      }
+      if (Number.isNaN(weightVal) || weightVal < 0.4 || weightVal > 90) {
+        document.getElementById('fr-dog-weight').focus();
+        showToast('Zadejte platnou váhu (0,4–90 kg).');
+        return;
+      }
+      try {
+        await window.WilliamCloud.createDogWithRegime(
+          {
+            name,
+            breed: document.getElementById('fr-dog-breed').value.trim(),
+            birthDate,
+            sex: document.getElementById('fr-dog-sex').value,
+            neutered: document.getElementById('fr-dog-neutered').checked,
+            targetAdultKg: !Number.isNaN(adultVal) && adultVal >= 0 ? Math.min(90, adultVal) : 0,
+            activityLevel,
+            joinPolicy: 'invite_only',
+            invitedEmails: [],
+            feeding: {
+              style,
+              mealSchedule,
+              allowedBrands,
+              baseBrandFilter: 'all',
+              topperBrandFilter: 'all',
+              selectedBase,
+              selectedTopper,
+              topperMode: selectedTopper === 'none' ? 'none' : 'full',
+              mealType: sched[0].key,
+              bcsOffset: 0,
+              boost15: false,
+              enabledSupplements: {},
+              suppTiming: {},
+              selectedPackSizeByBase: {},
+              openContainers: [],
+              suppChecks: { date: Engine.getTodayLocalDate(), byId: {} }
+            }
+          },
+          {
+            id: `w_${Engine.getTodayLocalDate()}`,
+            date: Engine.getTodayLocalDate(),
+            weight: weightVal,
+            note: 'Vstupní vážení'
+          }
+        );
+        document.getElementById('dialog-feeding-regime').close();
+        showToast(`Profil „${name}“ vytvořen.`);
+      } catch (_) {}
+      return;
+    }
+
+    appState.feedingStyle = style;
+    appState.mealSchedule = mealSchedule;
+    appState.allowedBrands = allowedBrands;
+    appState.baseBrandFilter = 'all';
+    appState.topperBrandFilter = 'all';
+    appState.selectedBase = Catalog.resolveBaseFoodId(selectedBase);
+    appState.selectedTopper = Catalog.resolveTopperId(selectedTopper);
+    appState.topperMode = appState.selectedTopper === 'none' ? 'none' : appState.topperMode;
+    if (!sched.some(m => m.key === appState.mealType)) appState.mealType = sched[0].key;
+
+    if (window.WilliamCloud) {
+      try {
+        await window.WilliamCloud.ensureSignedIn();
+        const activeDogId = window.WilliamCloud.getActiveDogId() || getActiveDogProfile().id;
+        await window.WilliamCloud.saveDogProfileAndFeeding(activeDogId, {
+          activityLevel,
+          feeding: serializeFeedingState()
+        });
+      } catch (_) {
+        return;
+      }
+    }
+
+    document.getElementById('dialog-feeding-regime').close();
+    renderBrandControls();
+    populateBaseFoodSelect();
+    populateTopperSelect();
+    updateUI();
+    showToast('Krmný režim uložen.');
+  }
+
+  function renderSharingDialog() {
+    const profile = getActiveDogProfile();
+    const canManage = window.WilliamCloud ? window.WilliamCloud.isOwnerOrAdmin(profile) : false;
+    const isAdmin = Boolean(window.WilliamCloud?.isAdminUser?.());
+    const signedIn = Boolean(window.WilliamCloud?.getCurrentUser?.());
+    const currentUid = window.WilliamCloud?.getCurrentUser?.()?.uid || '';
+
+    document.getElementById('sharing-dog-summary').textContent = canManage
+      ? `Nastavení přístupu pro profil „${profile.name}“.`
+      : (signedIn
+          ? `Aktuální přístup pro profil „${profile.name}“ (pouze vlastník nebo správce může měnit pozvánky).`
+          : 'Přihlaste se přes Google pro správu sdílení a pozvánek.');
+
+    const btnAll = document.getElementById('btn-policy-all');
+    const btnInvite = document.getElementById('btn-policy-invite');
+    btnAll.classList.toggle('active', sharingDraft.joinPolicy === 'all_authenticated');
+    btnInvite.classList.toggle('active', sharingDraft.joinPolicy === 'invite_only');
+    btnAll.disabled = !canManage || !isAdmin;
+    btnInvite.disabled = !canManage;
+
+    const invSection = document.getElementById('sharing-invites-section');
+    invSection.hidden = sharingDraft.joinPolicy !== 'invite_only' || !canManage;
+
+    const revokeWarn = document.getElementById('sharing-revoke-warning');
+    if (revokeWarn) {
+      revokeWarn.hidden = !(canManage && sharingDraft.originalPolicy === 'all_authenticated' && sharingDraft.joinPolicy === 'invite_only');
+    }
+
+    const saveBtn = document.getElementById('btn-save-sharing');
+    if (saveBtn) saveBtn.hidden = !canManage;
+
+    const addBtn = document.getElementById('btn-add-invite-email');
+    const emailInput = document.getElementById('input-invite-email');
+    if (addBtn) addBtn.disabled = !canManage;
+    if (emailInput) emailInput.disabled = !canManage;
+
+    const listEl = document.getElementById('sharing-invite-list');
+    listEl.innerHTML = '';
+    if (canManage) {
+      if (sharingDraft.invitedEmails.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'freshness-empty';
+        empty.textContent = 'Zatím nejsou přidány žádné pozvané e-maily.';
+        listEl.appendChild(empty);
+      } else {
+        sharingDraft.invitedEmails.forEach(email => {
+          const row = document.createElement('div');
+          row.className = 'invite-item';
+          const span = document.createElement('span');
+          span.textContent = email;
+          row.appendChild(span);
+          const rm = document.createElement('button');
+          rm.type = 'button';
+          rm.className = 'btn-secondary btn-compact';
+          rm.textContent = 'Odebrat';
+          rm.addEventListener('click', () => {
+            sharingDraft.invitedEmails = sharingDraft.invitedEmails.filter(e => e !== email);
+            renderSharingDialog();
+          });
+          row.appendChild(rm);
+          listEl.appendChild(row);
+        });
+      }
+    }
+
+    const memSection = document.getElementById('sharing-members-section');
+    const memListEl = document.getElementById('sharing-member-list');
+    if (memSection && memListEl) {
+      const members = Array.isArray(profile.memberIds) ? profile.memberIds : [];
+      memSection.hidden = !canManage || members.length === 0;
+      memListEl.innerHTML = '';
+      if (canManage) {
+        members.forEach(uid => {
+          const row = document.createElement('div');
+          row.className = 'invite-item';
+          const span = document.createElement('span');
+          const isOwner = uid === profile.ownerId;
+          const isMe = uid === currentUid;
+          const shortUid = `${String(uid).slice(0, 8)}…`;
+          span.textContent = isOwner ? `Vlastník (${isMe ? 'vy' : shortUid})` : `Člen (${isMe ? 'vy' : shortUid})`;
+          row.appendChild(span);
+          if (!isOwner) {
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'btn-secondary btn-compact';
+            rm.textContent = 'Odebrat přístup';
+            rm.addEventListener('click', async () => {
+              try {
+                await window.WilliamCloud.revokeDogMember(profile.id, uid);
+                showToast('Přístup člena odebrán.');
+              } catch (_) {}
+            });
+            row.appendChild(rm);
+          }
+          memListEl.appendChild(row);
+        });
+      }
+    }
+
+    document.getElementById('input-app-share-url').value = `${window.location.origin}${window.location.pathname}`;
+  }
+
+  function openSharingDialog() {
+    const dlg = document.getElementById('dialog-sharing');
+    if (!dlg) return;
+    const profile = getActiveDogProfile();
+    const policy = profile.joinPolicy === 'invite_only' ? 'invite_only' : 'all_authenticated';
+    sharingDraft = {
+      dogId: profile.id,
+      originalPolicy: policy,
+      joinPolicy: policy,
+      invitedEmails: []
+    };
+    renderSharingDialog();
+    dlg.returnValue = '';
+    dlg.showModal();
+    if (window.WilliamCloud?.isOwnerOrAdmin?.(profile)) {
+      window.WilliamCloud.listDogInvites(profile.id).then(emails => {
+        if (sharingDraft.dogId === profile.id) {
+          sharingDraft.invitedEmails = Array.isArray(emails) ? emails : [];
+          renderSharingDialog();
+        }
+      }).catch(() => {});
+    }
+  }
+
+  function openCatalogManagerDialog(initialTab = 'brands') {
+    const dlg = document.getElementById('dialog-catalog-manager');
+    if (!dlg) return;
+    catMgrState = { tab: initialTab, editingId: null, search: '' };
+    document.getElementById('cat-mgr-search').value = '';
+    document.getElementById('cat-mgr-form').hidden = true;
+    renderCatalogManagerDialog();
+    dlg.returnValue = '';
+    dlg.showModal();
+  }
+
+  function canEditCatalogItem(item) {
+    const user = window.WilliamCloud?.getCurrentUser?.();
+    if (!user) return false;
+    return window.WilliamCloud.isAdminUser() || (item && item.creatorId === user.uid);
+  }
+
+  function renderCatalogManagerDialog() {
+    ['brands', 'foods', 'supplements'].forEach(tab => {
+      const btn = document.getElementById(`cat-tab-${tab}`);
+      if (btn) {
+        const isSel = catMgrState.tab === tab;
+        btn.classList.toggle('active', isSel);
+        btn.setAttribute('aria-pressed', String(isSel));
+      }
+    });
+
+    const listEl = document.getElementById('cat-mgr-list');
+    const countEl = document.getElementById('cat-mgr-count');
+    const q = (catMgrState.search || '').toLowerCase().trim();
+    listEl.innerHTML = '';
+
+    let items = [];
+    if (catMgrState.tab === 'brands') {
+      items = [
+        ...Object.values(Catalog.FOOD_BRANDS).map(b => ({ ...b, kind: 'food' })),
+        ...Object.values(Catalog.SUPPLEMENT_BRANDS).map(b => ({ ...b, kind: 'supplement', qualityTier: 'supplement' }))
+      ];
+    } else if (catMgrState.tab === 'foods') {
+      items = [
+        ...Object.values(Catalog.BASE_FOODS_BY_ID).map(f => ({ ...f, role: 'base' })),
+        ...Object.values(Catalog.TOPPERS_BY_ID).filter(t => t.category !== 'none').map(t => ({ ...t, role: 'topper' }))
+      ];
+    } else {
+      items = Object.values(Catalog.SUPPLEMENTS_BY_ID);
+    }
+
+    const filtered = items.filter(it => !q || String(it.name || '').toLowerCase().includes(q) || String(it.brandId || '').toLowerCase().includes(q));
+    countEl.textContent = `Zobrazeno položek: ${filtered.length} / ${items.length}`;
+
+    filtered.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'catalog-mgr-row';
+      const info = document.createElement('div');
+      info.className = 'catalog-mgr-info';
+      const title = document.createElement('div');
+      title.className = 'catalog-mgr-title';
+      title.textContent = item.name;
+      const meta = document.createElement('div');
+      meta.className = 'catalog-mgr-meta';
+      const william = window.WilliamCloud?.getDogs?.()?.find(d => d.id === 'dog-william');
+      const isOfficial = !item.creatorId || (william && item.creatorId === william.ownerId);
+      const originLabel = isOfficial ? 'Ověřený základ' : 'Komunitní položka';
+      if (catMgrState.tab === 'brands') {
+        meta.textContent = `${item.kind === 'supplement' ? 'Doplňky' : 'Krmivo'} · ${item.country || '—'} · ${originLabel}`;
+      } else if (catMgrState.tab === 'foods') {
+        meta.textContent = `${item.role === 'topper' ? 'Ochucovadlo' : 'Hlavní krmivo'} · ${item.kcal} kcal/100 g · Ca ${item.caPct}% / P ${item.pPct}% · ${originLabel}`;
+      } else {
+        meta.textContent = `${item.roleLabel || item.category} · ${item.dosing?.ruleSummary || ''} · ${originLabel}`;
+      }
+      info.appendChild(title);
+      info.appendChild(meta);
+      row.appendChild(info);
+
+      if (canEditCatalogItem(item)) {
+        const actions = document.createElement('div');
+        actions.className = 'catalog-mgr-actions';
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn-secondary btn-compact';
+        editBtn.textContent = 'Upravit';
+        editBtn.addEventListener('click', () => openCatalogItemForm(item));
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-secondary btn-compact';
+        delBtn.textContent = 'Smazat';
+        delBtn.addEventListener('click', async () => {
+          try {
+            if (catMgrState.tab === 'brands') await window.WilliamCloud.deleteCatalogBrand(item.id);
+            else if (catMgrState.tab === 'foods') await window.WilliamCloud.deleteCatalogFood(item.id);
+            else await window.WilliamCloud.deleteCatalogSupplement(item.id);
+            showToast('Položka odstraněna z katalogu.');
+          } catch (_) {}
+        });
+        actions.appendChild(editBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(actions);
+      }
+
+      listEl.appendChild(row);
+    });
+  }
+
+  function openCatalogItemForm(existingItem = null) {
+    const form = document.getElementById('cat-mgr-form');
+    catMgrState.editingId = existingItem ? existingItem.id : null;
+    catMgrState.editingItem = existingItem ? JSON.parse(JSON.stringify(existingItem)) : null;
+    form.hidden = false;
+
+    if (catMgrState.tab === 'brands') {
+      form.innerHTML = `
+        <strong>${existingItem ? 'Upravit značku' : 'Nová značka'}</strong>
+        <div class="seg-grid-2">
+          <div class="field-group"><label for="cm-b-name">Název *</label><input id="cm-b-name" required maxlength="100" value="${escapeHtml(existingItem?.name || '')}"></div>
+          <div class="field-group"><label for="cm-b-kind">Typ</label>
+            <select id="cm-b-kind" ${existingItem ? 'disabled' : ''}>
+              <option value="food" ${existingItem?.kind !== 'supplement' ? 'selected' : ''}>Krmivo</option>
+              <option value="supplement" ${existingItem?.kind === 'supplement' ? 'selected' : ''}>Doplňky stravy</option>
+            </select>
+          </div>
+        </div>
+        <div class="seg-grid-2">
+          <div class="field-group"><label for="cm-b-country">Země původu</label><input id="cm-b-country" maxlength="80" value="${escapeHtml(existingItem?.country || '')}"></div>
+          <div class="field-group"><label for="cm-b-tier">Kategorie kvality</label>
+            <select id="cm-b-tier">
+              <option value="holistic-superpremium">Holistické / superprémiové</option>
+              <option value="cold-pressed-natural">Lisované za studena</option>
+              <option value="complete-wet-natural">Kompletní mokré / konzervy</option>
+              <option value="human-grade-cooked">Šetrně vařená strava</option>
+              <option value="freeze-dried-raw">Lyofilizovaný BARF</option>
+              <option value="raw-barf">Syrový BARF</option>
+            </select>
+          </div>
+        </div>
+        <div class="seg-grid-2">
+          <button type="button" class="btn-secondary" id="cm-cancel-btn">Zrušit</button>
+          <button type="submit" class="btn-primary">Uložit značku</button>
+        </div>
+      `;
+      if (existingItem?.qualityTier && existingItem.qualityTier !== 'supplement') {
+        document.getElementById('cm-b-tier').value = existingItem.qualityTier;
+      }
+    } else if (catMgrState.tab === 'foods') {
+      const brandOpts = Object.values(Catalog.FOOD_BRANDS)
+        .map(b => `<option value="${escapeHtml(b.id)}" ${existingItem?.brandId === b.id ? 'selected' : ''}>${escapeHtml(b.name)}</option>`)
+        .join('');
+      form.innerHTML = `
+        <strong>${existingItem ? 'Upravit krmivo / ochucovadlo' : 'Nové krmivo / ochucovadlo'}</strong>
+        <div class="seg-grid-2">
+          <div class="field-group"><label for="cm-f-name">Název produktu *</label><input id="cm-f-name" required maxlength="160" value="${escapeHtml(existingItem?.name || '')}"></div>
+          <div class="field-group"><label for="cm-f-brand">Značka *</label><select id="cm-f-brand" required>${brandOpts}</select></div>
+        </div>
+        <div class="seg-grid-2">
+          <div class="field-group"><label for="cm-f-role">Role v kalkulačce</label>
+            <select id="cm-f-role" ${existingItem ? 'disabled' : ''}>
+              <option value="base" ${existingItem?.role !== 'topper' ? 'selected' : ''}>Hlavní krmivo</option>
+              <option value="topper" ${existingItem?.role === 'topper' ? 'selected' : ''}>Ochucovadlo / doplňkové</option>
+            </select>
+          </div>
+          <div class="field-group"><label for="cm-f-group">Skupina / typ</label>
+            <select id="cm-f-group">
+              <option value="kibble">Granule</option>
+              <option value="cooked">Vařená strava</option>
+              <option value="wet_complete">Kompletní konzerva</option>
+              <option value="freeze_dried">BARF / lyofilizované</option>
+              <option value="konzerva_cap">Doplňková konzerva</option>
+              <option value="pastika">Paštika</option>
+              <option value="omacka">Omáčka</option>
+            </select>
+          </div>
+        </div>
+        <div class="catalog-mgr-grid-3">
+          <div class="field-group"><label for="cm-f-kcal">kcal / 100 g *</label><input id="cm-f-kcal" type="number" step="0.1" min="1" max="1500" required value="${existingItem?.kcal ?? 380}"></div>
+          <div class="field-group"><label for="cm-f-ca">Vápník Ca (%)</label><input id="cm-f-ca" type="number" step="0.01" min="0" max="100" value="${existingItem?.caPct ?? 1.2}"></div>
+          <div class="field-group"><label for="cm-f-p">Fosfor P (%)</label><input id="cm-f-p" type="number" step="0.01" min="0" max="100" value="${existingItem?.pPct ?? 0.95}"></div>
+        </div>
+        <div class="seg-grid-2">
+          <button type="button" class="btn-secondary" id="cm-cancel-btn">Zrušit</button>
+          <button type="submit" class="btn-primary">Uložit produkt</button>
+        </div>
+      `;
+      if (existingItem?.groupKey) document.getElementById('cm-f-group').value = existingItem.groupKey;
+      else if (existingItem?.category) document.getElementById('cm-f-group').value = existingItem.category;
+    } else {
+      const brandOpts = Object.values(Catalog.SUPPLEMENT_BRANDS)
+        .map(b => `<option value="${escapeHtml(b.id)}" ${existingItem?.brandId === b.id ? 'selected' : ''}>${escapeHtml(b.name)}</option>`)
+        .join('');
+      form.innerHTML = `
+        <strong>${existingItem ? 'Upravit doplněk stravy' : 'Nový doplněk stravy'}</strong>
+        <div class="seg-grid-2">
+          <div class="field-group"><label for="cm-s-name">Název *</label><input id="cm-s-name" required maxlength="140" value="${escapeHtml(existingItem?.name || '')}"></div>
+          <div class="field-group"><label for="cm-s-brand">Značka *</label><select id="cm-s-brand" required>${brandOpts}</select></div>
+        </div>
+        <div class="seg-grid-2">
+          <div class="field-group"><label for="cm-s-role">Účel / štítek</label><input id="cm-s-role" maxlength="120" value="${escapeHtml(existingItem?.roleLabel || '')}"></div>
+          <div class="field-group"><label for="cm-s-timing">Časování</label>
+            <select id="cm-s-timing">
+              <option value="bf" ${existingItem?.mealTiming === 'bf' ? 'selected' : ''}>Ke snídani</option>
+              <option value="dn" ${existingItem?.mealTiming === 'dn' ? 'selected' : ''}>K večeři</option>
+              <option value="both_equal" ${existingItem?.mealTiming === 'both_equal' ? 'selected' : ''}>Rozdělit rovnoměrně</option>
+            </select>
+          </div>
+        </div>
+        <div class="catalog-mgr-grid-3">
+          <div class="field-group"><label for="cm-s-mode">Režim dávkování</label>
+            <select id="cm-s-mode">
+              <option value="per_kg" ${existingItem?.dosing?.mode === 'per_kg' ? 'selected' : ''}>Na kg váhy</option>
+              <option value="fixed_daily" ${existingItem?.dosing?.mode === 'fixed_daily' ? 'selected' : ''}>Fixní denní</option>
+            </select>
+          </div>
+          <div class="field-group"><label for="cm-s-amount">Množství *</label><input id="cm-s-amount" type="number" step="0.01" min="0.01" max="10000" required value="${existingItem?.dosing?.mode === 'fixed_daily' ? (existingItem?.dosing?.fixedAmount ?? 1) : (existingItem?.dosing?.amountPerKg ?? 0.5)}"></div>
+          <div class="field-group"><label for="cm-s-unit">Jednotka</label><input id="cm-s-unit" maxlength="12" value="${escapeHtml(existingItem?.dosing?.unit || 'g')}"></div>
+        </div>
+        <div class="seg-grid-2">
+          <button type="button" class="btn-secondary" id="cm-cancel-btn">Zrušit</button>
+          <button type="submit" class="btn-primary">Uložit doplněk</button>
+        </div>
+      `;
+    }
+
+    document.getElementById('cm-cancel-btn')?.addEventListener('click', () => {
+      form.hidden = true;
+    });
+  }
+
+  async function handleSaveCatalogItem(e) {
+    e.preventDefault();
+    if (!window.WilliamCloud) return;
+    const prev = catMgrState.editingItem || null;
+    try {
+      if (catMgrState.tab === 'brands') {
+        const name = document.getElementById('cm-b-name').value.trim();
+        const kind = prev ? prev.kind : document.getElementById('cm-b-kind').value;
+        await window.WilliamCloud.upsertCatalogBrand({
+          ...(prev || {}),
+          id: catMgrState.editingId || null,
+          name,
+          kind,
+          country: document.getElementById('cm-b-country').value.trim(),
+          qualityTier: kind === 'supplement' ? 'supplement' : document.getElementById('cm-b-tier').value,
+          enabled: prev ? prev.enabled !== false : true
+        });
+      } else if (catMgrState.tab === 'foods') {
+        const name = document.getElementById('cm-f-name').value.trim();
+        const role = prev ? prev.role : document.getElementById('cm-f-role').value;
+        const groupKey = document.getElementById('cm-f-group').value;
+        await window.WilliamCloud.upsertCatalogFood({
+          ...(prev || {}),
+          id: catMgrState.editingId || null,
+          brandId: document.getElementById('cm-f-brand').value,
+          name,
+          role,
+          groupKey,
+          category: groupKey,
+          groupLabel: prev?.groupLabel || (groupKey === 'cooked' ? 'Vařená strava' : (groupKey === 'kibble' ? 'Granule' : (groupKey === 'wet_complete' ? 'Kompletní konzervy' : (groupKey === 'freeze_dried' ? 'BARF' : 'Ochucovadla')))),
+          kcal: parseFloat(document.getElementById('cm-f-kcal').value) || 100,
+          caPct: parseFloat(document.getElementById('cm-f-ca').value) || 0,
+          pPct: parseFloat(document.getElementById('cm-f-p').value) || 0,
+          isCooked: groupKey === 'cooked',
+          maxKcalShare: role === 'topper' ? (prev?.maxKcalShare ?? 0.10) : null
+        });
+      } else {
+        const name = document.getElementById('cm-s-name').value.trim();
+        const mode = document.getElementById('cm-s-mode').value;
+        const maxAmt = mode === 'per_kg' ? 1000 : 10000;
+        const amount = Math.min(maxAmt, Math.max(0.01, parseFloat(document.getElementById('cm-s-amount').value) || 1));
+        const unit = document.getElementById('cm-s-unit').value.trim() || 'g';
+        await window.WilliamCloud.upsertCatalogSupplement({
+          ...(prev || {}),
+          id: catMgrState.editingId || null,
+          brandId: document.getElementById('cm-s-brand').value,
+          name,
+          roleLabel: document.getElementById('cm-s-role').value.trim(),
+          mealTiming: document.getElementById('cm-s-timing').value,
+          dosing: {
+            ...(prev?.dosing || {}),
+            mode,
+            amountPerKg: mode === 'per_kg' ? amount : 0,
+            fixedAmount: mode === 'fixed_daily' ? amount : 0,
+            unit,
+            decimals: prev?.dosing?.decimals ?? 1,
+            ruleSummary: mode === 'per_kg' ? `${amount} ${unit} / kg / den` : `${amount} ${unit} / den`
+          },
+          nutrientsPerUnit: prev?.nutrientsPerUnit || {}
+        });
+      }
+      document.getElementById('cat-mgr-form').hidden = true;
+      catMgrState.editingItem = null;
+      showToast('Položka uložena do katalogu.');
+    } catch (_) {}
+  }
+
+  /* ==========================================================================
+   * 8. INICIALIZACE A POSLUCHAČE UDÁLOSTÍ
    * ========================================================================== */
   function bindEvents() {
     document.getElementById('btn-theme-toggle').addEventListener('click', toggleColorScheme);
@@ -1403,6 +2116,17 @@
         }
       }
     });
+
+    // Header utility bar & auth
+    document.getElementById('btn-google-signin')?.addEventListener('click', () => window.WilliamCloud?.signIn?.().catch(() => {}));
+    document.getElementById('btn-google-signout')?.addEventListener('click', () => window.WilliamCloud?.signOut?.());
+    document.getElementById('header-dog-select')?.addEventListener('change', e => {
+      if (VetKarta?.setActiveProfile) VetKarta.setActiveProfile(e.target.value);
+    });
+    document.getElementById('btn-add-dog')?.addEventListener('click', () => openFeedingRegimeDialog({ isNewDog: true }));
+    document.getElementById('btn-open-feeding-regime')?.addEventListener('click', () => openFeedingRegimeDialog({ isNewDog: false }));
+    document.getElementById('btn-open-sharing')?.addEventListener('click', openSharingDialog);
+    document.getElementById('btn-open-catalog-mgr')?.addEventListener('click', () => openCatalogManagerDialog('brands'));
 
     document.getElementById('btn-weigh-shortcut').addEventListener('click', () => {
       switchTab('weight-tab');
@@ -1428,16 +2152,6 @@
       }
     });
 
-    document.getElementById('btn-meal-bf').addEventListener('click', () => {
-      appState.mealType = 'bf';
-      saveStateToLocalStorage();
-      updateUI();
-    });
-    document.getElementById('btn-meal-dn').addEventListener('click', () => {
-      appState.mealType = 'dn';
-      saveStateToLocalStorage();
-      updateUI();
-    });
     document.getElementById('btn-boost-15').addEventListener('click', () => {
       appState.boost15 = !appState.boost15;
       saveStateToLocalStorage();
@@ -1511,40 +2225,23 @@
       updateUI();
     });
 
-    document.getElementById('btn-share-partner').addEventListener('click', shareWeighingsWithPartner);
+    document.getElementById('btn-share-partner').addEventListener('click', openSharingDialog);
 
     // Nastavení doplňků stravy (<dialog>)
     const suppDialog = document.getElementById('supplements-dialog');
     const openSuppSettings = () => {
       renderSupplementSettingsDialog();
-      if (typeof suppDialog.showModal === 'function') {
-        suppDialog.showModal();
-      } else {
-        suppDialog.setAttribute('open', '');
-      }
+      suppDialog.returnValue = '';
+      suppDialog.showModal();
     };
     const closeSuppSettings = () => {
-      if (typeof suppDialog.close === 'function') {
-        suppDialog.close();
-      } else {
-        suppDialog.removeAttribute('open');
-      }
+      suppDialog.close();
     };
 
     document.getElementById('btn-open-supp-settings').addEventListener('click', openSuppSettings);
     document.getElementById('btn-open-supp-settings-alt').addEventListener('click', openSuppSettings);
     document.getElementById('btn-close-supp-dialog').addEventListener('click', closeSuppSettings);
     document.getElementById('btn-done-supp-dialog').addEventListener('click', closeSuppSettings);
-    suppDialog.addEventListener('click', e => {
-      if (e.target === suppDialog) closeSuppSettings();
-    });
-
-    ['all', 'canislab', 'yoggies'].forEach(brand => {
-      document.getElementById(`btn-supp-brand-${brand}`).addEventListener('click', () => {
-        appState.suppDialogBrand = brand;
-        renderSupplementSettingsDialog();
-      });
-    });
 
     document.getElementById('btn-reset-supp-defaults').addEventListener('click', () => {
       appState.enabledSupplements = {};
@@ -1555,13 +2252,89 @@
       showToast('Obnoveny výchozí doplňky (Movement Junior + Imunovital Junior).');
     });
 
+    // Dialog: Krmný režim / nový pes
+    document.getElementById('form-feeding-regime')?.addEventListener('submit', handleSaveFeedingRegime);
+    document.getElementById('btn-fr-open-catalog')?.addEventListener('click', () => {
+      document.getElementById('dialog-feeding-regime').close();
+      openCatalogManagerDialog('brands');
+    });
+
+    // Dialog: Sdílení a přístup
+    document.getElementById('btn-policy-all')?.addEventListener('click', () => {
+      if (!window.WilliamCloud?.isAdminUser?.()) return;
+      sharingDraft.joinPolicy = 'all_authenticated';
+      renderSharingDialog();
+    });
+    document.getElementById('btn-policy-invite')?.addEventListener('click', () => {
+      sharingDraft.joinPolicy = 'invite_only';
+      renderSharingDialog();
+    });
+    document.getElementById('btn-add-invite-email')?.addEventListener('click', () => {
+      const inp = document.getElementById('input-invite-email');
+      const email = String(inp.value || '').trim().toLowerCase();
+      if (email.length < 3 || email.length > 120 || !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}$/.test(email)) {
+        showToast('Zadejte platnou e-mailovou adresu (max. 120 znaků).');
+        return;
+      }
+      if (sharingDraft.invitedEmails.length >= 20 && !sharingDraft.invitedEmails.includes(email)) {
+        showToast('Lze pozvat nejvýše 20 e-mailových adres na profil.');
+        return;
+      }
+      if (!sharingDraft.invitedEmails.includes(email)) {
+        sharingDraft.invitedEmails.push(email);
+      }
+      inp.value = '';
+      renderSharingDialog();
+    });
+    document.getElementById('btn-save-sharing')?.addEventListener('click', async () => {
+      if (!window.WilliamCloud || !sharingDraft.dogId) return;
+      try {
+        await window.WilliamCloud.updateDogSharing(sharingDraft.dogId, {
+          joinPolicy: sharingDraft.joinPolicy,
+          invitedEmails: sharingDraft.invitedEmails
+        });
+        document.getElementById('dialog-sharing').close();
+        showToast('Nastavení přístupu uloženo.');
+      } catch (_) {}
+    });
+    document.getElementById('btn-copy-app-url')?.addEventListener('click', async () => {
+      const url = document.getElementById('input-app-share-url').value;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(url);
+        } else {
+          document.getElementById('input-app-share-url').select();
+          document.execCommand('copy');
+        }
+        showToast('Odkaz zkopírován do schránky.');
+      } catch (_) {
+        showToast('Odkaz se nepodařilo zkopírovat.');
+      }
+    });
+
+    // Dialog: Správa katalogu
+    ['brands', 'foods', 'supplements'].forEach(tab => {
+      document.getElementById(`cat-tab-${tab}`)?.addEventListener('click', () => {
+        catMgrState.tab = tab;
+        catMgrState.editingId = null;
+        document.getElementById('cat-mgr-form').hidden = true;
+        renderCatalogManagerDialog();
+      });
+    });
+    document.getElementById('cat-mgr-search')?.addEventListener('input', e => {
+      catMgrState.search = e.target.value;
+      renderCatalogManagerDialog();
+    });
+    document.getElementById('btn-cat-new-item')?.addEventListener('click', () => openCatalogItemForm(null));
+    document.getElementById('cat-mgr-form')?.addEventListener('submit', handleSaveCatalogItem);
+
     // Časovač otevřeného vlhkého / vařeného krmiva (48 h)
     document.getElementById('btn-open-fresh-now').addEventListener('click', () => {
       const mainObj = Catalog.BASE_FOODS_BY_ID[Catalog.resolveBaseFoodId(appState.selectedBase)];
       const topperObj = Catalog.TOPPERS_BY_ID[Catalog.resolveTopperId(appState.selectedTopper)];
       const target = (topperObj && topperObj.category !== 'none' && topperObj.openShelfLifeHours)
         ? topperObj
-        : (mainObj.openShelfLifeHours ? mainObj : null);
+        : (mainObj && mainObj.openShelfLifeHours ? mainObj : null);
 
       const label = target ? target.name : 'Otevřené mokré / vařené krmivo';
       appState.openContainers.unshift({
@@ -1583,14 +2356,116 @@
     window.WilliamApp = {
       showToast,
       switchTab,
+      openFeedingRegimeOnboarding: opts => openFeedingRegimeDialog(opts || { isNewDog: true, forceOnboarding: true }),
+      onAuthStateUpdated(authSnap) {
+        storagePersistent = Boolean(authSnap?.user);
+        renderHeaderDogsAndAuth(authSnap);
+      },
+      onCloudCatalogUpdated() {
+        renderBrandControls();
+        populateBaseFoodSelect();
+        populateTopperSelect();
+        const catDlg = document.getElementById('dialog-catalog-manager');
+        if (catDlg && catDlg.open) renderCatalogManagerDialog();
+        const suppDlg = document.getElementById('supplements-dialog');
+        if (suppDlg && suppDlg.open) renderSupplementSettingsDialog();
+        updateUI();
+      },
+      onCloudDogsUpdated(dogs, activeId) {
+        renderHeaderDogSwitcher(dogs, activeId);
+        const activeDog = (dogs || []).find(d => d.id === activeId);
+        if (activeDog && activeDog.feeding) {
+          applyFeedingConfig(activeDog.feeding);
+        }
+        renderBrandControls();
+        populateBaseFoodSelect();
+        populateTopperSelect();
+        const dateEl = document.getElementById('input-weigh-date');
+        if (dateEl) dateEl.min = getActiveBirthDate();
+        updateUI(true);
+      },
+      onCloudInvitesUpdated(invites) {
+        const inviteBanner = document.getElementById('auth-alert-banner');
+        if (!inviteBanner) return;
+        const first = Array.isArray(invites) && invites.length > 0 ? invites[0] : null;
+        if (first && first.dogId) {
+          inviteBanner.hidden = false;
+          inviteBanner.style.display = 'flex';
+          inviteBanner.dataset.inviteBanner = '1';
+          inviteBanner.innerHTML = '';
+          const span = document.createElement('span');
+          span.textContent = `Máte pozvánku ke sdílenému profilu „${first.dogName || 'Sdílený profil'}“.`;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-primary btn-compact';
+          btn.textContent = 'Přijmout pozvánku';
+          btn.addEventListener('click', () => {
+            window.WilliamCloud.acceptDogInvite(first.dogId).catch(() => {});
+          });
+          const declineBtn = document.createElement('button');
+          declineBtn.type = 'button';
+          declineBtn.className = 'btn-secondary btn-compact';
+          declineBtn.textContent = 'Odmítnout';
+          declineBtn.addEventListener('click', () => {
+            window.WilliamCloud.declineDogInvite(first.dogId).catch(() => {});
+          });
+          inviteBanner.appendChild(span);
+          inviteBanner.appendChild(btn);
+          inviteBanner.appendChild(declineBtn);
+        } else if (inviteBanner.dataset.inviteBanner === '1') {
+          inviteBanner.hidden = true;
+          inviteBanner.style.display = 'none';
+          delete inviteBanner.dataset.inviteBanner;
+        }
+      },
+      onCloudWeighingsUpdated(dogId, list) {
+        const sanitized = sanitizeWeighingList(list);
+        if (sanitized.length > 0) {
+          appState.weighings = sanitized;
+        } else {
+          appState.weighings = [];
+        }
+        updateUI();
+      },
+      onCloudSignedOut() {
+        const inviteBanner = document.getElementById('auth-alert-banner');
+        if (inviteBanner && inviteBanner.dataset.inviteBanner === '1') {
+          inviteBanner.hidden = true;
+          inviteBanner.style.display = 'none';
+          delete inviteBanner.dataset.inviteBanner;
+        }
+        appState.weighings = DEFAULT_WEIGHINGS.map(w => ({ ...w }));
+        appState.feedingStyle = 'mixed';
+        appState.mealSchedule = '2x_60_40';
+        appState.allowedBrands = [];
+        appState.baseBrandFilter = 'all';
+        appState.topperBrandFilter = 'all';
+        appState.selectedBase = 'kibble_kureci';
+        appState.selectedTopper = 'none';
+        appState.topperMode = 'none';
+        appState.mealType = 'bf';
+        appState.bcsOffset = 0;
+        appState.boost15 = false;
+        appState.enabledSupplements = {};
+        appState.suppTiming = {};
+        appState.openContainers = [];
+        renderHeaderDogSwitcher([], null);
+        if (VetKarta?.setCloudProfiles) {
+          VetKarta.setCloudProfiles([VetKarta.createDefaultWilliamProfile()], VetKarta.DEFAULT_PROFILE_ID);
+        }
+        renderBrandControls();
+        populateBaseFoodSelect();
+        populateTopperSelect();
+        updateUI();
+      },
       getWeightSummary() {
-        const birthDate = getActiveBirthDate();
+        const dogMeta = getActiveDogMeta();
         const todayStr = Engine.getTodayLocalDate();
         const sorted = [...appState.weighings].sort((a, b) => a.date.localeCompare(b.date));
         return {
-          projectedKg: Engine.getProjectedWeight(todayStr, appState.weighings, birthDate),
+          projectedKg: Engine.getProjectedWeight(todayStr, appState.weighings, dogMeta.birthDate, dogMeta),
           latestWeighing: sorted.length > 0 ? { ...sorted[sorted.length - 1] } : null,
-          birthDate
+          birthDate: dogMeta.birthDate
         };
       },
       upsertWeighing(dateStr, weightKg, note) {
@@ -1603,52 +2478,17 @@
       },
       getNutritionAndWeighingsBackup() {
         return {
-          baseBrandFilter: appState.baseBrandFilter,
-          topperBrandFilter: appState.topperBrandFilter,
-          selectedBase: appState.selectedBase,
-          selectedTopper: appState.selectedTopper,
-          topperMode: appState.topperMode,
-          mealType: appState.mealType,
-          bcsOffset: appState.bcsOffset,
-          boost15: appState.boost15,
-          enabledSupplements: { ...appState.enabledSupplements },
+          ...serializeFeedingState(),
           weighings: appState.weighings.map(w => ({ ...w }))
         };
       },
       restoreNutritionAndWeighingsBackup(data) {
         if (!data || typeof data !== 'object') return;
-        if (data.baseBrandFilter === 'all' || Catalog.FOOD_BRANDS[data.baseBrandFilter]) {
-          appState.baseBrandFilter = data.baseBrandFilter;
-        }
-        if (data.topperBrandFilter === 'all' || Catalog.FOOD_BRANDS[data.topperBrandFilter]) {
-          appState.topperBrandFilter = data.topperBrandFilter;
-        }
-        if (typeof data.selectedBase === 'string') {
-          appState.selectedBase = Catalog.resolveBaseFoodId(data.selectedBase);
-        }
-        if (typeof data.selectedTopper === 'string') {
-          appState.selectedTopper = Catalog.resolveTopperId(data.selectedTopper);
-        }
-        if (['none', 'half', 'full'].includes(data.topperMode)) {
-          appState.topperMode = appState.selectedTopper === 'none' ? 'none' : data.topperMode;
-        }
-        if (data.mealType === 'bf' || data.mealType === 'dn') {
-          appState.mealType = data.mealType;
-        }
-        if ([-0.10, 0, 0.10].includes(data.bcsOffset)) {
-          appState.bcsOffset = data.bcsOffset;
-        }
-        if (typeof data.boost15 === 'boolean') {
-          appState.boost15 = data.boost15;
-        }
-        if (data.enabledSupplements && typeof data.enabledSupplements === 'object') {
-          appState.enabledSupplements = { ...data.enabledSupplements };
-        }
+        applyFeedingConfig(data);
         if (Array.isArray(data.weighings)) {
           const sanitized = sanitizeWeighingList(data.weighings);
           if (sanitized.length > 0) appState.weighings = sanitized;
         }
-        saveStateToLocalStorage();
         renderBrandControls();
         populateBaseFoodSelect();
         populateTopperSelect();
@@ -1669,7 +2509,7 @@
     dateEl.max = todayStr;
     dateEl.value = todayStr;
 
-    document.getElementById('storage-warning').style.display = storagePersistent ? 'none' : 'flex';
+    renderHeaderDogsAndAuth({ user: null, syncStatus: 'signed_out', authReady: false });
 
     registerAppBridge();
     bindEvents();

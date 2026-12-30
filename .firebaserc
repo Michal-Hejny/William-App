@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "windy-research-qn50x",
+    "production": "windy-research-qn50x"
+  }
+}

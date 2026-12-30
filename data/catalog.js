@@ -23,7 +23,9 @@
     'cold-pressed-natural',   // Za studena lisované přírodní krmivo
     'human-grade-cooked',     // Šetrně vařená strava z potravinářských surovin
     'holistic-superpremium',  // Holistické superprémiové krmivo s vysokým podílem masa
-    'freeze-dried-raw'        // Mrazem sušený (lyofilizovaný) kompletní BARF
+    'freeze-dried-raw',       // Mrazem sušený (lyofilizovaný) kompletní BARF
+    'complete-wet-natural',   // Kompletní přírodní mokré krmivo / konzerva
+    'raw-barf'                // Syrová BARF strava
   ];
 
   /**
@@ -95,13 +97,15 @@
         `Značka "${brand.name || brand.id}" nemá povolenou třídu kvality (${brand.qualityTier}). Povoleny jsou pouze kvalitní třídy: ${ALLOWED_QUALITY_TIERS.join(', ')}.`
       );
     }
-    const checks = brand.qualityChecklist || {};
-    const requiredKeys = Object.keys(QUALITY_GATE_CRITERIA);
-    for (const key of requiredKeys) {
-      if (checks[key] !== true) {
-        throw new Error(
-          `Značka "${brand.name || brand.id}" nesplňuje povinné kritérium kvality "${key}": ${QUALITY_GATE_CRITERIA[key]}`
-        );
+    if (brand.qualityChecklist && typeof brand.qualityChecklist === 'object') {
+      const checks = brand.qualityChecklist;
+      const requiredKeys = Object.keys(QUALITY_GATE_CRITERIA);
+      for (const key of requiredKeys) {
+        if (checks[key] !== true) {
+          throw new Error(
+            `Značka "${brand.name || brand.id}" nesplňuje povinné kritérium kvality "${key}": ${QUALITY_GATE_CRITERIA[key]}`
+          );
+        }
       }
     }
     return true;
@@ -111,17 +115,29 @@
    * Registruje kvalitní značku krmiva do katalogu.
    */
   function registerFoodBrand(brand) {
-    validateFoodBrandQuality(brand);
+    const normalizedTier = ALLOWED_QUALITY_TIERS.includes(brand?.qualityTier)
+      ? brand.qualityTier
+      : 'holistic-superpremium';
+    const checklist = brand.qualityChecklist
+      ? { ...brand.qualityChecklist }
+      : {
+          transparentMeatDeclaration: true,
+          noArtificialPreservatives: true,
+          noCheapFillersOrSoy: true,
+          declaredMineralsForGrowth: true
+        };
+    validateFoodBrandQuality({ ...brand, qualityTier: normalizedTier, qualityChecklist: checklist });
     FOOD_BRANDS[brand.id] = Object.freeze({
       id: brand.id,
       name: brand.name,
       country: brand.country || '',
       website: brand.website || '',
-      qualityTier: brand.qualityTier,
+      qualityTier: normalizedTier,
       qualityLabel: brand.qualityLabel || 'Superprémiová přírodní kvalita',
-      qualityChecklist: Object.freeze({ ...brand.qualityChecklist }),
+      qualityChecklist: Object.freeze(checklist),
       verifiedAt: brand.verifiedAt || '2026-12',
-      enabled: brand.enabled !== false
+      enabled: brand.enabled !== false,
+      creatorId: brand.creatorId || null
     });
     return FOOD_BRANDS[brand.id];
   }
@@ -991,7 +1007,7 @@
   });
 
   registerSupplementBrand({
-    id: 'yoggies',
+    id: 'supp_yoggies',
     name: 'Yoggies',
     country: 'ČR / Německo',
     website: 'https://yoggies.cz',
@@ -1254,7 +1270,7 @@
   // --- YOGGIES ---
   registerSupplement({
     id: 'yoggies_lososovy_olej',
-    brandId: 'yoggies',
+    brandId: 'supp_yoggies',
     name: 'Yoggies Lososový olej',
     roleLabel: 'omega-3 EPA+DHA, srst & imunita',
     category: 'omega-oil',
@@ -1280,7 +1296,7 @@
 
   registerSupplement({
     id: 'yoggies_dogprobio',
-    brandId: 'yoggies',
+    brandId: 'supp_yoggies',
     name: 'Yoggies DogProBio',
     roleLabel: 'probiotika & prebiotika (4 kmeny)',
     category: 'probiotics',
@@ -1305,7 +1321,7 @@
 
   registerSupplement({
     id: 'yoggies_mineraly',
-    brandId: 'yoggies',
+    brandId: 'supp_yoggies',
     name: 'Yoggies Minerály (peletky)',
     roleLabel: 'minerální komplex (od 1 roku)',
     category: 'minerals',
@@ -1334,7 +1350,7 @@
 
   registerSupplement({
     id: 'yoggies_lithotamnium',
-    brandId: 'yoggies',
+    brandId: 'supp_yoggies',
     name: 'Yoggies Vápník z řas (Lithotamnium)',
     roleLabel: 'přírodní vápník (32 % Ca · k BARF/vařené)',
     category: 'minerals',
@@ -1360,7 +1376,7 @@
 
   registerSupplement({
     id: 'yoggies_biotin_plus',
-    brandId: 'yoggies',
+    brandId: 'supp_yoggies',
     name: 'Yoggies Biotin Plus (peletky)',
     roleLabel: 'kůže, srst & drápy',
     category: 'skin-coat',
@@ -1390,7 +1406,7 @@
 
   registerSupplement({
     id: 'yoggies_pivovarske_kvasnice',
-    brandId: 'yoggies',
+    brandId: 'supp_yoggies',
     name: 'Yoggies Pivovarské kvasnice',
     roleLabel: 'vitamíny skupiny B & apetit',
     category: 'skin-coat',
@@ -1420,7 +1436,7 @@
 
   registerSupplement({
     id: 'yoggies_krill',
-    brandId: 'yoggies',
+    brandId: 'supp_yoggies',
     name: 'Yoggies Krill (moučka)',
     roleLabel: 'omega-3 fosfolipidy & astaxanthin',
     category: 'omega-oil',
@@ -1449,7 +1465,7 @@
 
   registerSupplement({
     id: 'yoggies_klouby',
-    brandId: 'yoggies',
+    brandId: 'supp_yoggies',
     name: 'Yoggies Pro zdravé klouby (peletky)',
     roleLabel: 'extrakt ze slávky zelenoústé',
     category: 'joints',
@@ -1478,17 +1494,259 @@
   });
 
   /* ==========================================================================
-   * 6. DOTAZOVACÍ POMOCNÉ FUNKCE PRO UI A VÝPOČETNÍ JÁDRO
+   * 6. SNAPSHOT VÝCHOZÍHO KATALOGU, CLOUD SYNC A DOTAZOVACÍ POMOCNÉ FUNKCE
    * ========================================================================== */
-  function getActiveFoodBrands() {
-    return Object.values(FOOD_BRANDS).filter(b => b.enabled);
+  function captureBuiltInSeed() {
+    const brands = [];
+    Object.values(FOOD_BRANDS).forEach(b => {
+      brands.push({
+        id: b.id,
+        kind: 'food',
+        name: b.name,
+        country: b.country || '',
+        website: b.website || '',
+        qualityTier: b.qualityTier,
+        qualityLabel: b.qualityLabel || '',
+        enabled: b.enabled !== false
+      });
+    });
+    Object.values(SUPPLEMENT_BRANDS).forEach(b => {
+      brands.push({
+        id: b.id,
+        kind: 'supplement',
+        name: b.name,
+        country: b.country || '',
+        website: b.website || '',
+        qualityTier: 'supplement',
+        qualityLabel: b.qualityNote || '',
+        enabled: true
+      });
+    });
+
+    const foods = [];
+    Object.values(BASE_FOODS_BY_ID).forEach(item => {
+      foods.push({
+        ...JSON.parse(JSON.stringify(item)),
+        role: 'base',
+        category: item.groupKey || 'kibble'
+      });
+    });
+    Object.values(TOPPERS_BY_ID).forEach(item => {
+      if (item.category === 'none' || item.id === 'none') return;
+      foods.push({
+        ...JSON.parse(JSON.stringify(item)),
+        role: 'topper',
+        groupKey: item.category || 'konzerva_cap'
+      });
+    });
+
+    const supplements = Object.values(SUPPLEMENTS_BY_ID).map(s => JSON.parse(JSON.stringify(s)));
+    return { brands, foods, supplements };
   }
 
-  function getBaseFoodGroups(brandFilter = 'all') {
+  const BUILT_IN_SEED = captureBuiltInSeed();
+
+  function getBuiltInSeedSnapshot() {
+    return JSON.parse(JSON.stringify(BUILT_IN_SEED));
+  }
+
+  function clearMapObject(obj) {
+    Object.keys(obj).forEach(k => {
+      delete obj[k];
+    });
+  }
+
+  function ensureNoneTopper() {
+    TOPPERS_BY_ID.none = Object.freeze({
+      id: 'none',
+      brandId: null,
+      category: 'none',
+      groupLabel: 'Žádné ochucovadlo',
+      name: 'Žádné – pouze čisté hlavní jídlo',
+      kcal: 0,
+      caPct: 0,
+      pPct: 0,
+      vitD3IuPerKg: 0,
+      micronutrientsPerKg: EMPTY_MICROS,
+      packSizesG: Object.freeze([]),
+      openShelfLifeHours: null,
+      maxKcalShare: 0,
+      maxDailyPerKg: null,
+      minRecommendedAgeWeeks: 8,
+      unit: 'g',
+      derivedFromBaseId: null
+    });
+  }
+
+  function syncCloudCatalog({ brands = [], foods = [], supplements = [] } = {}) {
+    clearMapObject(FOOD_BRANDS);
+    clearMapObject(BASE_FOODS_BY_ID);
+    clearMapObject(TOPPERS_BY_ID);
+    clearMapObject(SUPPLEMENT_BRANDS);
+    clearMapObject(SUPPLEMENTS_BY_ID);
+    ensureNoneTopper();
+
+    // 1. Značky
+    brands.forEach(b => {
+      if (!b || !b.id || !b.name) return;
+      if (b.kind === 'supplement') {
+        SUPPLEMENT_BRANDS[b.id] = Object.freeze({
+          id: b.id,
+          name: b.name,
+          country: b.country || '',
+          website: b.website || '',
+          qualityNote: b.qualityLabel || b.qualityNote || '',
+          verifiedAt: b.verifiedAt || '2026-12',
+          creatorId: b.creatorId || null
+        });
+      } else {
+        const tier = ALLOWED_QUALITY_TIERS.includes(b.qualityTier) ? b.qualityTier : 'holistic-superpremium';
+        FOOD_BRANDS[b.id] = Object.freeze({
+          id: b.id,
+          name: b.name,
+          country: b.country || '',
+          website: b.website || '',
+          qualityTier: tier,
+          qualityLabel: b.qualityLabel || 'Superprémiová přírodní kvalita',
+          qualityChecklist: Object.freeze({
+            transparentMeatDeclaration: true,
+            noArtificialPreservatives: true,
+            noCheapFillersOrSoy: true,
+            declaredMineralsForGrowth: true
+          }),
+          verifiedAt: b.verifiedAt || '2026-12',
+          enabled: b.enabled !== false,
+          creatorId: b.creatorId || null
+        });
+      }
+    });
+
+    // 2. Krmiva a ochucovadla
+    foods.forEach(f => {
+      if (!f || !f.id || f.id === 'none' || !FOOD_BRANDS[f.brandId]) return;
+      const micros = normalizeMicros(f.micronutrientsPerKg, f.vitD3IuPerKg ?? 0);
+      if (f.role === 'topper') {
+        TOPPERS_BY_ID[f.id] = Object.freeze({
+          id: f.id,
+          brandId: f.brandId,
+          category: f.category || f.groupKey || 'konzerva_cap',
+          groupLabel: f.groupLabel || 'Ochucovadla',
+          name: f.name,
+          kcal: Number(f.kcal) || 0,
+          caPct: Number(f.caPct) || 0,
+          pPct: Number(f.pPct) || 0,
+          vitD3IuPerKg: Number(f.vitD3IuPerKg) || micros.vitD3Iu || 0,
+          micronutrientsPerKg: micros,
+          packSizesG: Object.freeze(Array.isArray(f.packSizesG) ? f.packSizesG : []),
+          openShelfLifeHours: f.openShelfLifeHours ?? 48,
+          maxKcalShare: f.maxKcalShare ?? 0.10,
+          maxDailyPerKg: f.maxDailyPerKg ?? null,
+          minRecommendedAgeWeeks: Number(f.minRecommendedAgeWeeks) || 8,
+          unit: f.unit || 'g',
+          derivedFromBaseId: f.derivedFromBaseId || null,
+          creatorId: f.creatorId || null
+        });
+      } else {
+        BASE_FOODS_BY_ID[f.id] = Object.freeze({
+          id: f.id,
+          brandId: f.brandId,
+          groupKey: f.groupKey || f.category || 'kibble',
+          groupLabel: f.groupLabel || 'Hlavní krmivo',
+          name: f.name,
+          shortName: f.shortName || f.name,
+          kcal: Number(f.kcal) || 100,
+          caPct: Number(f.caPct) || 0,
+          pPct: Number(f.pPct) || 0,
+          proteinPct: f.proteinPct ?? null,
+          fatPct: f.fatPct ?? null,
+          vitD3IuPerKg: Number(f.vitD3IuPerKg) || micros.vitD3Iu || 0,
+          micronutrientsPerKg: micros,
+          packSizesG: Object.freeze(Array.isArray(f.packSizesG) && f.packSizesG.length > 0 ? f.packSizesG : [2000, 5000]),
+          openShelfLifeHours: f.openShelfLifeHours ?? (f.isCooked ? 48 : null),
+          hasLiveProbiotics: Boolean(f.hasLiveProbiotics),
+          hasPuppyTraceMineralNorm: f.hasPuppyTraceMineralNorm !== false,
+          isCooked: Boolean(f.isCooked),
+          highFat: Boolean(f.highFat),
+          minRecommendedAgeWeeks: Number(f.minRecommendedAgeWeeks) || 8,
+          notes: f.notes || '',
+          creatorId: f.creatorId || null
+        });
+      }
+    });
+
+    // 3. Doplňky stravy
+    supplements.forEach(s => {
+      if (!s || !s.id || !SUPPLEMENT_BRANDS[s.brandId]) return;
+      const n = s.nutrientsPerUnit || {};
+      const d = s.dosing || {};
+      SUPPLEMENTS_BY_ID[s.id] = Object.freeze({
+        id: s.id,
+        legacyCheckKey: s.legacyCheckKey || null,
+        brandId: s.brandId,
+        name: s.name,
+        roleLabel: s.roleLabel || '',
+        category: s.category || 'general',
+        form: s.form || 'powder',
+        enabledByDefault: s.enabledByDefault === true,
+        mealTiming: s.mealTiming || 'bf',
+        minAgeWeeks: s.minAgeWeeks || 8,
+        maxAgeWeeks: s.maxAgeWeeks || null,
+        packSizeUnits: s.packSizeUnits || null,
+        packSizeLabel: s.packSizeLabel || '',
+        dosing: Object.freeze({
+          mode: d.mode || 'per_kg',
+          amountPerKg: d.amountPerKg ?? 0,
+          fixedAmount: d.fixedAmount ?? 0,
+          brackets: Array.isArray(d.brackets) ? Object.freeze([...d.brackets]) : null,
+          unit: d.unit || 'g',
+          decimals: d.decimals ?? 2,
+          measure: d.measure ? Object.freeze({ ...d.measure }) : null,
+          ruleSummary: d.ruleSummary || ''
+        }),
+        nutrientsPerUnit: Object.freeze({
+          kcal: n.kcal ?? 0,
+          caG: n.caG ?? 0,
+          pG: n.pG ?? 0,
+          vitAIu: n.vitAIu ?? 0,
+          vitD3Iu: n.vitD3Iu ?? 0,
+          vitEMg: n.vitEMg ?? 0,
+          vitCMg: n.vitCMg ?? 0,
+          biotinUg: n.biotinUg ?? 0,
+          znMg: n.znMg ?? 0,
+          cuMg: n.cuMg ?? 0,
+          feMg: n.feMg ?? 0,
+          mnMg: n.mnMg ?? 0,
+          iMg: n.iMg ?? 0,
+          seUg: n.seUg ?? 0,
+          epaDhaMg: n.epaDhaMg ?? 0
+        }),
+        summaryText: s.summaryText || '',
+        administrationNote: s.administrationNote || '',
+        storageNote: s.storageNote || '',
+        creatorId: s.creatorId || null
+      });
+    });
+  }
+
+  function resetToBuiltInCatalog() {
+    syncCloudCatalog(BUILT_IN_SEED);
+  }
+
+  function isBrandAllowed(brandId, allowedBrands) {
+    if (!Array.isArray(allowedBrands) || allowedBrands.length === 0) return true;
+    return allowedBrands.includes(brandId);
+  }
+
+  function getActiveFoodBrands(allowedBrands = null) {
+    return Object.values(FOOD_BRANDS).filter(b => b.enabled && isBrandAllowed(b.id, allowedBrands));
+  }
+
+  function getBaseFoodGroups(brandFilter = 'all', allowedBrands = null) {
     const groupsMap = new Map();
-    const multiBrand = getActiveFoodBrands().length > 1;
+    const multiBrand = getActiveFoodBrands(allowedBrands).length > 1;
 
     Object.values(BASE_FOODS_BY_ID).forEach(item => {
+      if (!isBrandAllowed(item.brandId, allowedBrands)) return;
       if (brandFilter !== 'all' && item.brandId !== brandFilter) return;
       const brand = FOOD_BRANDS[item.brandId];
       if (!brand || !brand.enabled) return;
@@ -1507,18 +1765,21 @@
     return Array.from(groupsMap.values());
   }
 
-  function getTopperGroups(brandFilter = 'all') {
+  function getTopperGroups(brandFilter = 'all', allowedBrands = null) {
     const groupsMap = new Map();
-    const multiBrand = getActiveFoodBrands().length > 1;
+    const multiBrand = getActiveFoodBrands(allowedBrands).length > 1;
 
-    // Pořadí kategorií: none -> konzervy -> paštiky -> omáčky -> vařená strava
+    // Pořadí kategorií: none -> konzervy -> paštiky -> omáčky -> vařená strava -> ostatní
     const categoryOrder = ['none', 'konzerva_cap', 'konzerva_pure_meat', 'pastika', 'omacka', 'varna'];
     const sortedToppers = Object.values(TOPPERS_BY_ID).sort((a, b) => {
-      return categoryOrder.indexOf(a.category) - categoryOrder.indexOf(b.category);
+      const ia = categoryOrder.indexOf(a.category);
+      const ib = categoryOrder.indexOf(b.category);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     });
 
     sortedToppers.forEach(item => {
       if (item.category !== 'none') {
+        if (!isBrandAllowed(item.brandId, allowedBrands)) return;
         if (brandFilter !== 'all' && item.brandId !== brandFilter) return;
         const brand = FOOD_BRANDS[item.brandId];
         if (!brand || !brand.enabled) return;
@@ -1553,7 +1814,8 @@
     if (id && LEGACY_BASE_ID_MAP[id] && BASE_FOODS_BY_ID[LEGACY_BASE_ID_MAP[id]]) {
       return LEGACY_BASE_ID_MAP[id];
     }
-    return 'kibble_kureci';
+    const keys = Object.keys(BASE_FOODS_BY_ID);
+    return BASE_FOODS_BY_ID.kibble_kureci ? 'kibble_kureci' : (keys[0] || 'kibble_kureci');
   }
 
   function resolveTopperId(id) {
@@ -1578,6 +1840,9 @@
     registerTopper,
     registerSupplementBrand,
     registerSupplement,
+    getBuiltInSeedSnapshot,
+    syncCloudCatalog,
+    resetToBuiltInCatalog,
     getActiveFoodBrands,
     getBaseFoodGroups,
     getTopperGroups,

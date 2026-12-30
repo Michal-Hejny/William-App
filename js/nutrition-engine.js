@@ -13,6 +13,50 @@
 
   const BIRTH_DATE_STR = '2026-08-31';
 
+  const MEAL_SCHEDULES = Object.freeze({
+    '2x_60_40': Object.freeze([
+      Object.freeze({ key: 'bf', label: 'Snídaně', share: 0.60 }),
+      Object.freeze({ key: 'dn', label: 'Večeře', share: 0.40 })
+    ]),
+    '2x_50_50': Object.freeze([
+      Object.freeze({ key: 'bf', label: 'Snídaně', share: 0.50 }),
+      Object.freeze({ key: 'dn', label: 'Večeře', share: 0.50 })
+    ]),
+    '3x_35_35_30': Object.freeze([
+      Object.freeze({ key: 'bf', label: 'Snídaně', share: 0.35 }),
+      Object.freeze({ key: 'lunch', label: 'Oběd', share: 0.35 }),
+      Object.freeze({ key: 'dn', label: 'Večeře', share: 0.30 })
+    ]),
+    '1x_100': Object.freeze([
+      Object.freeze({ key: 'bf', label: 'Denní dávka', share: 1.00 })
+    ])
+  });
+
+  function resolveBirthAndMeta(birthOrMeta) {
+    if (birthOrMeta && typeof birthOrMeta === 'object') {
+      return {
+        birthDateStr: birthOrMeta.birthDate || BIRTH_DATE_STR,
+        targetAdultKg: Number(birthOrMeta.targetAdultKg) > 0 ? Math.min(90.0, Math.max(0.8, Number(birthOrMeta.targetAdultKg))) : 0,
+        activityLevel: birthOrMeta.activityLevel || 'puppy_standard',
+        neutered: Boolean(birthOrMeta.neutered)
+      };
+    }
+    return {
+      birthDateStr: typeof birthOrMeta === 'string' && birthOrMeta ? birthOrMeta : BIRTH_DATE_STR,
+      targetAdultKg: 0,
+      activityLevel: 'puppy_standard',
+      neutered: false
+    };
+  }
+
+  function getAdultThresholdWeeks(adultKg) {
+    return adultKg > 25 ? 70.0 : 52.0;
+  }
+
+  function isAdultDog(ageWeeks, adultKg = 4.2) {
+    return ageWeeks >= getAdultThresholdWeeks(adultKg);
+  }
+
   /* ==========================================================================
    * 1. DATUMY, VĚK A ČESKÉ FORMÁTOVÁNÍ
    * ========================================================================== */
@@ -36,7 +80,8 @@
   }
 
   function getAgeInWeeks(dateStr, birthDateStr = BIRTH_DATE_STR) {
-    const days = diffCalendarDays(birthDateStr, dateStr);
+    const { birthDateStr: bd } = resolveBirthAndMeta(birthDateStr);
+    const days = diffCalendarDays(bd, dateStr);
     return Math.max(0.1, days / 7.0);
   }
 
@@ -47,10 +92,18 @@
   }
 
   function formatAgeCzech(dateStr, birthDateStr = BIRTH_DATE_STR) {
-    const rawDays = diffCalendarDays(birthDateStr, dateStr);
+    const { birthDateStr: bd } = resolveBirthAndMeta(birthDateStr);
+    const rawDays = diffCalendarDays(bd, dateStr);
     if (rawDays < 0) return 'před narozením';
     const weeks = Math.floor(rawDays / 7);
     const remDays = rawDays % 7;
+    if (weeks >= 104) {
+      const years = Math.floor(weeks / 52.1775);
+      const months = Math.floor((rawDays - Math.round(years * 365.25)) / 30.4375);
+      const yearWord = years === 1 ? 'rok' : (years >= 2 && years <= 4 ? 'roky' : 'let');
+      if (months > 0) return `${years} ${yearWord} ${months} měs.`;
+      return `${years} ${yearWord}`;
+    }
     return `${weeks} ${pluralizeWeeksCzech(weeks)} ${remDays} d`;
   }
 
@@ -96,11 +149,15 @@
   }
 
   function analyzeGrowthTrend(weighings, birthDateStr = BIRTH_DATE_STR) {
+    const { birthDateStr: bd } = resolveBirthAndMeta(birthDateStr);
     if (!weighings || weighings.length < 2) {
       return { paceFactor: 1.0, stagnated: false };
     }
     const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date));
     const latest = sorted[sorted.length - 1];
+    if (isAdultDog(getAgeInWeeks(latest.date, bd))) {
+      return { paceFactor: 1.0, stagnated: false };
+    }
     let earlier = null;
     for (let i = sorted.length - 2; i >= 0; i--) {
       if (diffCalendarDays(sorted[i].date, latest.date) >= 5) {
@@ -110,8 +167,8 @@
     }
     if (!earlier) return { paceFactor: 1.0, stagnated: false };
 
-    const earlierFrac = getFediafGrowthFraction(Math.max(1, getAgeInWeeks(earlier.date, birthDateStr)));
-    const latestFrac = getFediafGrowthFraction(Math.max(1, getAgeInWeeks(latest.date, birthDateStr)));
+    const earlierFrac = getFediafGrowthFraction(Math.max(1, getAgeInWeeks(earlier.date, bd)));
+    const latestFrac = getFediafGrowthFraction(Math.max(1, getAgeInWeeks(latest.date, bd)));
     const expectedDelta = (earlier.weight / earlierFrac) * (latestFrac - earlierFrac);
     if (expectedDelta <= 0.01) return { paceFactor: 1.0, stagnated: false };
 
@@ -126,33 +183,52 @@
     return { paceFactor: boundedFactor, stagnated: false };
   }
 
-  function estimateAdultWeight(weighings, birthDateStr = BIRTH_DATE_STR) {
-    if (!weighings || weighings.length === 0) return 4.20;
+  function estimateAdultWeight(weighings, birthDateStr = BIRTH_DATE_STR, dogMeta = null) {
+    const meta = dogMeta ? resolveBirthAndMeta({ ...dogMeta, birthDate: birthDateStr }) : resolveBirthAndMeta(birthDateStr);
+    if (!weighings || weighings.length === 0) {
+      return meta.targetAdultKg > 0 ? meta.targetAdultKg : 4.20;
+    }
     const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date));
     const last = sorted[sorted.length - 1];
-    const lastAgeW = getAgeInWeeks(last.date, birthDateStr);
+    const lastAgeW = getAgeInWeeks(last.date, meta.birthDateStr);
+    if (meta.targetAdultKg > 0 && lastAgeW < getAdultThresholdWeeks(meta.targetAdultKg)) {
+      return meta.targetAdultKg;
+    }
+    if (lastAgeW >= getAdultThresholdWeeks(last.weight)) {
+      return Math.min(90.0, Math.max(0.8, last.weight));
+    }
     const lastFrac = getFediafGrowthFraction(Math.max(1, lastAgeW));
     const rawAdult = last.weight / lastFrac;
-    const baseAdult = Math.min(10.0, Math.max(2.5, rawAdult));
-    const { paceFactor } = analyzeGrowthTrend(sorted, birthDateStr);
+    const maxCap = rawAdult <= 10.0 ? 10.0 : 90.0;
+    const baseAdult = Math.min(maxCap, Math.max(2.5, rawAdult));
+    const { paceFactor } = analyzeGrowthTrend(sorted, meta.birthDateStr);
     const est = last.weight + (baseAdult * (1.0 - lastFrac)) * paceFactor;
-    return Math.min(10.0, Math.max(2.5, est));
+    return Math.min(maxCap, Math.max(2.5, est));
   }
 
   /**
    * Spojitá projekce hmotnosti pro libovolný věk v týdnech (prochází přesně bodem posledního vážení).
    */
-  function getProjectedWeightAtWeeks(targetAgeW, weighings, birthDateStr = BIRTH_DATE_STR) {
+  function getProjectedWeightAtWeeks(targetAgeW, weighings, birthDateStr = BIRTH_DATE_STR, dogMeta = null) {
+    const meta = dogMeta ? resolveBirthAndMeta({ ...dogMeta, birthDate: birthDateStr }) : resolveBirthAndMeta(birthDateStr);
     const clampedW = Math.max(0.1, targetAgeW);
     const targetFrac = getFediafGrowthFraction(Math.max(1, clampedW));
 
     if (!weighings || weighings.length === 0) {
-      return 4.20 * targetFrac;
+      const anchor = meta.targetAdultKg > 0 ? meta.targetAdultKg : 4.20;
+      return isAdultDog(clampedW, anchor) ? anchor : anchor * targetFrac;
     }
 
     const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date));
     const last = sorted[sorted.length - 1];
-    const lastAgeW = getAgeInWeeks(last.date, birthDateStr);
+    const lastAgeW = getAgeInWeeks(last.date, meta.birthDateStr);
+    const adultEst = meta.targetAdultKg > 0 ? meta.targetAdultKg : last.weight;
+    if (isAdultDog(lastAgeW, adultEst) || isAdultDog(clampedW, adultEst)) {
+      if (lastAgeW >= getAdultThresholdWeeks(adultEst)) {
+        return Math.max(0.4, last.weight);
+      }
+    }
+
     const lastFrac = getFediafGrowthFraction(Math.max(1, lastAgeW));
     const rawAdultAtLast = last.weight / lastFrac;
 
@@ -161,27 +237,35 @@
       return Math.max(0.3, rawAdultAtLast * targetFrac);
     }
 
-    const baseAdult = Math.min(10.0, Math.max(2.5, rawAdultAtLast));
-    const { paceFactor } = analyzeGrowthTrend(sorted, birthDateStr);
+    const maxCap = meta.targetAdultKg > 0 ? 90.0 : (rawAdultAtLast <= 10.0 ? 10.0 : 90.0);
+    const baseAdult = meta.targetAdultKg > 0
+      ? meta.targetAdultKg
+      : Math.min(maxCap, Math.max(2.5, rawAdultAtLast));
+    const { paceFactor } = analyzeGrowthTrend(sorted, meta.birthDateStr);
     const projected = last.weight + (baseAdult * (targetFrac - lastFrac)) * paceFactor;
     return Math.max(0.3, projected);
   }
 
-  function getProjectedWeight(targetDateStr, weighings, birthDateStr = BIRTH_DATE_STR) {
-    const targetAgeW = getAgeInWeeks(targetDateStr, birthDateStr);
-    return getProjectedWeightAtWeeks(targetAgeW, weighings, birthDateStr);
+  function getProjectedWeight(targetDateStr, weighings, birthDateStr = BIRTH_DATE_STR, dogMeta = null) {
+    const meta = dogMeta ? resolveBirthAndMeta({ ...dogMeta, birthDate: birthDateStr }) : resolveBirthAndMeta(birthDateStr);
+    const targetAgeW = getAgeInWeeks(targetDateStr, meta.birthDateStr);
+    return getProjectedWeightAtWeeks(targetAgeW, weighings, meta.birthDateStr, meta);
   }
 
-  function checkWalthamRapidGain(weighings, birthDateStr = BIRTH_DATE_STR) {
+  function checkWalthamRapidGain(weighings, birthDateStr = BIRTH_DATE_STR, dogMeta = null) {
+    const meta = dogMeta ? resolveBirthAndMeta({ ...dogMeta, birthDate: birthDateStr }) : resolveBirthAndMeta(birthDateStr);
     if (!weighings || weighings.length < 2) return { warning: false, pctIncrease: 0 };
     const sorted = [...weighings].sort((a, b) => a.date.localeCompare(b.date));
     const latest = sorted[sorted.length - 1];
+    if (isAdultDog(getAgeInWeeks(latest.date, meta.birthDateStr), meta.targetAdultKg || latest.weight)) {
+      return { warning: false, pctIncrease: 0 };
+    }
 
     for (let i = sorted.length - 2; i >= 0; i--) {
       const prev = sorted[i];
       if (diffCalendarDays(prev.date, latest.date) >= 7) {
-        const estPrevAdult = prev.weight / getFediafGrowthFraction(Math.max(1, getAgeInWeeks(prev.date, birthDateStr)));
-        const estLatestAdult = latest.weight / getFediafGrowthFraction(Math.max(1, getAgeInWeeks(latest.date, birthDateStr)));
+        const estPrevAdult = prev.weight / getFediafGrowthFraction(Math.max(1, getAgeInWeeks(prev.date, meta.birthDateStr)));
+        const estLatestAdult = latest.weight / getFediafGrowthFraction(Math.max(1, getAgeInWeeks(latest.date, meta.birthDateStr)));
         const pctIncrease = ((estLatestAdult - estPrevAdult) / estPrevAdult) * 100;
         if (pctIncrease > 15.0) {
           return { warning: true, pctIncrease: Math.round(pctIncrease) };
@@ -192,43 +276,44 @@
   }
 
   /**
-   * Výpočet celodenní potřeby energie (kcal/den) – C0 spojitý přechod:
-   *   - <= 14 týdnů: rovnice FEDIAF 2025 pro štěňata (254,1 - 135,0 * p) * BW^0,75 (strop 220 kcal/kg^0,75)
-   *   - > 14 týdnů: plynulá lineární interpolace na empirická data malých plemen Bradley et al. (2021, Table 1):
-   *       18. týden = 159,4 kcal/kg^0,75 (667,0 kJ)
-   *       22. týden = 139,8 kcal/kg^0,75 (585,1 kJ)
-   *       26. týden = 119,6 kcal/kg^0,75 (500,3 kJ)
-   *       52. týden = 110,1 kcal/kg^0,75 (460,6 kJ)
+   * Výpočet celodenní potřeby energie (kcal/den) – C0 spojitý přechod pro štěňata i dospělé psy.
    */
-  function calculateDailyKcalTarget(todayDateStr, weighings, bcsOffset = 0, boost15 = false, birthDateStr = BIRTH_DATE_STR) {
-    const ageWeeks = getAgeInWeeks(todayDateStr, birthDateStr);
-    const weightKg = getProjectedWeightAtWeeks(ageWeeks, weighings, birthDateStr);
-    const adultKg = estimateAdultWeight(weighings, birthDateStr);
-    const p = Math.min(1.0, weightKg / adultKg);
+  function calculateDailyKcalTarget(todayDateStr, weighings, bcsOffset = 0, boost15 = false, birthDateStr = BIRTH_DATE_STR, dogMeta = null) {
+    const meta = dogMeta ? resolveBirthAndMeta({ ...dogMeta, birthDate: birthDateStr }) : resolveBirthAndMeta(birthDateStr);
+    const ageWeeks = getAgeInWeeks(todayDateStr, meta.birthDateStr);
+    const weightKg = getProjectedWeightAtWeeks(ageWeeks, weighings, meta.birthDateStr, meta);
+    const adultKg = estimateAdultWeight(weighings, meta.birthDateStr, meta);
     const mbw = Math.pow(weightKg, 0.75);
 
-    // Spojitá kotva přesně ve 14,0. týdnu pro aktuální růstovou trajektorii štěněte (žádný skok!)
-    const weightAt14 = getProjectedWeightAtWeeks(14.0, weighings, birthDateStr);
-    const pAt14 = Math.min(1.0, weightAt14 / adultKg);
-    const anchorAt14 = Math.min(220.0, Math.max(170.0, 254.1 - 135.0 * pAt14));
-
     let kcalPerMbw = 110.1;
-    if (ageWeeks <= 14.0) {
-      kcalPerMbw = Math.min(220.0, Math.max(170.0, 254.1 - 135.0 * p));
-    } else if (ageWeeks <= 18.0) {
-      const ratio = (ageWeeks - 14.0) / 4.0;
-      kcalPerMbw = anchorAt14 + ratio * (159.4 - anchorAt14);
-    } else if (ageWeeks <= 22.0) {
-      const ratio = (ageWeeks - 18.0) / 4.0;
-      kcalPerMbw = 159.4 + ratio * (139.8 - 159.4);
-    } else if (ageWeeks <= 26.0) {
-      const ratio = (ageWeeks - 22.0) / 4.0;
-      kcalPerMbw = 139.8 + ratio * (119.6 - 139.8);
-    } else if (ageWeeks <= 52.0) {
-      const ratio = (ageWeeks - 26.0) / 26.0;
-      kcalPerMbw = 119.6 + ratio * (110.1 - 119.6);
+    if (isAdultDog(ageWeeks, adultKg)) {
+      if (meta.activityLevel === 'adult_active') kcalPerMbw = 130.0;
+      else if (meta.activityLevel === 'adult_senior') kcalPerMbw = 95.0;
+      else kcalPerMbw = 110.1;
     } else {
-      kcalPerMbw = 110.1;
+      const p = Math.min(1.0, weightKg / adultKg);
+      // Spojitá kotva přesně ve 14,0. týdnu pro aktuální růstovou trajektorii štěněte (žádný skok!)
+      const weightAt14 = getProjectedWeightAtWeeks(14.0, weighings, meta.birthDateStr, meta);
+      const pAt14 = Math.min(1.0, weightAt14 / adultKg);
+      const anchorAt14 = Math.min(220.0, Math.max(170.0, 254.1 - 135.0 * pAt14));
+
+      if (ageWeeks <= 14.0) {
+        kcalPerMbw = Math.min(220.0, Math.max(170.0, 254.1 - 135.0 * p));
+      } else if (ageWeeks <= 18.0) {
+        const ratio = (ageWeeks - 14.0) / 4.0;
+        kcalPerMbw = anchorAt14 + ratio * (159.4 - anchorAt14);
+      } else if (ageWeeks <= 22.0) {
+        const ratio = (ageWeeks - 18.0) / 4.0;
+        kcalPerMbw = 159.4 + ratio * (139.8 - 159.4);
+      } else if (ageWeeks <= 26.0) {
+        const ratio = (ageWeeks - 22.0) / 4.0;
+        kcalPerMbw = 139.8 + ratio * (119.6 - 139.8);
+      } else if (ageWeeks <= 52.0) {
+        const ratio = (ageWeeks - 26.0) / 26.0;
+        kcalPerMbw = 119.6 + ratio * (110.1 - 119.6);
+      } else {
+        kcalPerMbw = 110.1;
+      }
     }
 
     const boostMultiplier = boost15 ? 1.15 : 1.0;
@@ -236,7 +321,7 @@
   }
 
   /* ==========================================================================
-   * 3. VÝPOČET DOPLŇKŮ STRAVY PRO VYBRANOU PORCI (SNÍDANĚ / VEČEŘE)
+   * 3. VÝPOČET DOPLŇKŮ STRAVY PRO VYBRANOU PORCI (SNÍDANĚ / OBĚD / VEČEŘE)
    * ========================================================================== */
   function computeSupplementDailyDose(supp, weightKg) {
     const cfg = supp.dosing;
@@ -255,11 +340,14 @@
     return 0;
   }
 
-  function getSupplementMealShare(mealTiming, mealType, mealCalorieShare) {
+  function getSupplementMealShare(mealTiming, mealType, mealCalorieShare, mealSchedule = '2x_60_40') {
+    if (mealSchedule === '1x_100') return 1.0;
     if (mealTiming === 'bf') return mealType === 'bf' ? 1.0 : 0.0;
     if (mealTiming === 'dn') return mealType === 'dn' ? 1.0 : 0.0;
     if (mealTiming === 'both_proportional') return mealCalorieShare;
-    if (mealTiming === 'both_equal') return 0.50;
+    if (mealTiming === 'both_equal') {
+      return mealSchedule === '3x_35_35_30' ? (1.0 / 3.0) : 0.50;
+    }
     return 0.0;
   }
 
@@ -267,7 +355,7 @@
    * Vypočte aktivní doplňky pro zvolené jídlo ('bf' | 'dn') a jejich kompletní nutriční přínos.
    * Podporuje uživatelské přepsání časování (`timingOverrides[suppId] = 'bf' | 'dn' | 'both_equal'`).
    */
-  function computeMealSupplements(activeSupplements, weightKg, ageWeeks, mealType, mealCalorieShare, timingOverrides = null) {
+  function computeMealSupplements(activeSupplements, weightKg, ageWeeks, mealType, mealCalorieShare, timingOverrides = null, mealSchedule = '2x_60_40') {
     const itemsForThisMeal = [];
     const itemsForOtherMeal = [];
     const ageSkippedItems = [];
@@ -291,7 +379,7 @@
       if (dailyDose <= 0) return;
 
       const effectiveTiming = (timingOverrides && timingOverrides[supp.id]) || supp.mealTiming;
-      const share = getSupplementMealShare(effectiveTiming, mealType, mealCalorieShare);
+      const share = getSupplementMealShare(effectiveTiming, mealType, mealCalorieShare, mealSchedule);
       if (share <= 0) {
         itemsForOtherMeal.push(supp);
         return;
@@ -343,14 +431,32 @@
   /* ==========================================================================
    * 4. MINERÁLNÍ & MIKRONUTRIENTOVÉ NORMY FEDIAF 2025 (TABLE III-3b)
    * ========================================================================== */
-  function getFediafPuppyMineralNorms(ageWeeks) {
+  function getFediafPuppyMineralNorms(ageWeeks, adultKg = 4.2) {
+    if (isAdultDog(ageWeeks, adultKg)) {
+      return {
+        isAdult: true,
+        isLateGrowth: true,
+        stageLabel: 'FEDIAF dospělý pes',
+        shortStageLabel: 'FEDIAF dospělý pes',
+        minCaPer1000: 1.25,
+        maxCaPer1000: 6.25,
+        minPPer1000: 1.00,
+        fediafMinRatio: 1.00,
+        fediafMaxRatio: 2.00,
+        safeTargetMinRatio: 1.00,
+        safeTargetMaxRatio: 2.00,
+        minVitD3Per1000: 138.0
+      };
+    }
     const isLateGrowth = ageWeeks >= 14.0;
+    const isLargeBreed = adultKg > 25;
     return {
+      isAdult: false,
       isLateGrowth,
       stageLabel: isLateGrowth ? 'FEDIAF pozdní růst (≥ 14. týden)' : 'FEDIAF raný růst (< 14. týden)',
       shortStageLabel: isLateGrowth ? 'FEDIAF pozdní růst' : 'FEDIAF raný růst',
       minCaPer1000: isLateGrowth ? 2.00 : 2.50,
-      maxCaPer1000: isLateGrowth ? 4.50 : 4.00,
+      maxCaPer1000: isLargeBreed ? 4.00 : (isLateGrowth ? 4.50 : 4.00),
       minPPer1000: isLateGrowth ? 1.75 : 2.25,
       fediafMinRatio: 1.00,
       fediafMaxRatio: isLateGrowth ? 1.80 : 1.60,
@@ -363,10 +469,27 @@
   /**
    * Kompletní seznam klíčových vitamínů, minerálů a omega-3 dle FEDIAF 2025 (Table III-3b, na 1000 kcal ME).
    */
-  function getFediafMicronutrientNorms(ageWeeks) {
+  function getFediafMicronutrientNorms(ageWeeks, adultKg = 4.2) {
+    if (isAdultDog(ageWeeks, adultKg)) {
+      return [
+        { key: 'caG',      label: 'Vápník (Ca)',       group: 'Makrominerály', unit: 'g',  decimals: 2, min: 1.25, max: 6.25,   role: 'Údržba kostí a zubů dospělého psa' },
+        { key: 'pG',       label: 'Fosfor (P)',        group: 'Makrominerály', unit: 'g',  decimals: 2, min: 1.00, max: 4.00,   role: 'Rovnováha s vápníkem' },
+        { key: 'vitAIu',   label: 'Vitamín A',         group: 'Vitamíny',      unit: 'IU', decimals: 0, min: 1250, max: 100000, role: 'Zrak, sliznice, kůže a imunita' },
+        { key: 'vitD3Iu',  label: 'Vitamín D3',        group: 'Vitamíny',      unit: 'IU', decimals: 0, min: 138,  max: 568,    role: 'Vstřebávání vápníku a fosforu' },
+        { key: 'vitEMg',   label: 'Vitamín E',         group: 'Vitamíny',      unit: 'mg', decimals: 1, min: 7.5,  max: null,   role: 'Antioxidant, ochrana buněk a svalů' },
+        { key: 'znMg',     label: 'Zinek (Zn)',        group: 'Stopové prvky', unit: 'mg', decimals: 1, min: 15.0, max: 71.0,   role: 'Kůže, srst, imunita a hojení' },
+        { key: 'cuMg',     label: 'Měď (Cu)',          group: 'Stopové prvky', unit: 'mg', decimals: 2, min: 1.50, max: 7.10,   role: 'Krvetvorba, pigmentace a kolagen' },
+        { key: 'feMg',     label: 'Železo (Fe)',       group: 'Stopové prvky', unit: 'mg', decimals: 1, min: 7.5,  max: 355.0,  role: 'Přenos kyslíku a krvetvorba' },
+        { key: 'mnMg',     label: 'Mangan (Mn)',       group: 'Stopové prvky', unit: 'mg', decimals: 1, min: 1.2,  max: 42.6,   role: 'Podpora chrupavek a pojivové tkáně' },
+        { key: 'iMg',      label: 'Jód (I)',           group: 'Stopové prvky', unit: 'mg', decimals: 2, min: 0.22, max: 2.80,   role: 'Funkce štítné žlázy' },
+        { key: 'seUg',     label: 'Selen (Se)',        group: 'Stopové prvky', unit: 'µg', decimals: 1, min: 45.0, max: 142.0,  role: 'Antioxidační ochrana a imunita' },
+        { key: 'epaDhaMg', label: 'Omega-3 EPA+DHA',   group: 'Mastné kyseliny', unit: 'mg', decimals: 0, min: 100, max: 3700,  role: 'Kůže, srst, klouby a srdce' }
+      ];
+    }
     const isLate = ageWeeks >= 14.0;
+    const isLargeBreed = adultKg > 25;
     return [
-      { key: 'caG',      label: 'Vápník (Ca)',       group: 'Makrominerály', unit: 'g',  decimals: 2, min: isLate ? 2.00 : 2.50, max: isLate ? 4.50 : 4.00, role: 'Kosti, zuby a vývoj páteře' },
+      { key: 'caG',      label: 'Vápník (Ca)',       group: 'Makrominerály', unit: 'g',  decimals: 2, min: isLate ? 2.00 : 2.50, max: isLargeBreed ? 4.00 : (isLate ? 4.50 : 4.00), role: 'Kosti, zuby a vývoj páteře' },
       { key: 'pG',       label: 'Fosfor (P)',        group: 'Makrominerály', unit: 'g',  decimals: 2, min: isLate ? 1.75 : 2.25, max: 4.00,                 role: 'Mineralizace kostry v rovnováze s Ca' },
       { key: 'vitAIu',   label: 'Vitamín A',         group: 'Vitamíny',      unit: 'IU', decimals: 0, min: 1250,                 max: 100000,               role: 'Zrak, sliznice, kůže a imunita' },
       { key: 'vitD3Iu',  label: 'Vitamín D3',        group: 'Vitamíny',      unit: 'IU', decimals: 0, min: 138,                  max: 568,                  role: 'Vstřebávání vápníku a fosforu' },
@@ -385,8 +508,8 @@
    * Vyhodnotí celodenní bilanci vitamínů, minerálů a omega-3 na 1000 kcal ME
    * ze zvoleného hlavního krmiva, ochucovadla a všech aktivních doplňků stravy.
    */
-  function evaluateDailyMicronutrients(mainFood, dailyMainG, topper, dailyTopperG, activeSupplements, weightKg, ageWeeks) {
-    const norms = getFediafMicronutrientNorms(ageWeeks);
+  function evaluateDailyMicronutrients(mainFood, dailyMainG, topper, dailyTopperG, activeSupplements, weightKg, ageWeeks, adultKg = 4.2) {
+    const norms = getFediafMicronutrientNorms(ageWeeks, adultKg);
     const suppDailyTotals = {
       kcal: 0, caG: 0, pG: 0,
       vitAIu: 0, vitD3Iu: 0, vitEMg: 0, vitCMg: 0, biotinUg: 0,
@@ -495,8 +618,8 @@
     return { days, weeks, months, label };
   }
 
-  function computeMaxSafeTopperGrams(mainFood, topper, mealTargetKcal, weightKg, ageWeeks, mealShare, suppTotals = { kcal: 0, caG: 0, pG: 0, vitD3Iu: 0 }) {
-    const norms = getFediafPuppyMineralNorms(ageWeeks);
+  function computeMaxSafeTopperGrams(mainFood, topper, mealTargetKcal, weightKg, ageWeeks, mealShare, suppTotals = { kcal: 0, caG: 0, pG: 0, vitD3Iu: 0 }, adultKg = 4.2) {
+    const norms = getFediafPuppyMineralNorms(ageWeeks, adultKg);
     const foodTargetKcal = Math.max(1.0, mealTargetKcal - (suppTotals.kcal || 0));
 
     if (!topper || topper.category === 'none' || topper.kcal <= 0) {
@@ -587,8 +710,8 @@
   /**
    * Detailní nutriční vyhodnocení skutečně naservírované misky (včetně vitamínu D3 a stopových prvků).
    */
-  function evaluateServedBowl(mainFood, rawMainG, topper, actualTopperG, suppTotals, ageWeeks) {
-    const norms = getFediafPuppyMineralNorms(ageWeeks);
+  function evaluateServedBowl(mainFood, rawMainG, topper, actualTopperG, suppTotals, ageWeeks, adultKg = 4.2) {
+    const norms = getFediafPuppyMineralNorms(ageWeeks, adultKg);
     const mainKcal = (rawMainG / 100.0) * mainFood.kcal;
     const topperKcal = topper ? (actualTopperG / 100.0) * topper.kcal : 0;
     const suppKcal = suppTotals?.kcal || 0;
@@ -618,12 +741,12 @@
     if (caPer1000 < norms.minCaPer1000) {
       const missPct = Math.round(((norms.minCaPer1000 - caPer1000) / norms.minCaPer1000) * 100);
       mineralIssues.push(
-        `Nízký vápník (Ca): ${caPer1000.toFixed(2)} g / 1000 kcal (chybí ${missPct} % do štěněcího minima FEDIAF ${norms.minCaPer1000.toFixed(2)} g).`
+        `Nízký vápník (Ca): ${caPer1000.toFixed(2)} g / 1000 kcal (chybí ${missPct} % do minima FEDIAF ${norms.minCaPer1000.toFixed(2)} g).`
       );
       isCritical = true;
     } else if (caPer1000 > norms.maxCaPer1000) {
       mineralIssues.push(
-        `Nadbytek vápníku (Ca): ${caPer1000.toFixed(2)} g / 1000 kcal (překračuje horní limit FEDIAF ${norms.maxCaPer1000.toFixed(2)} g pro štěně).`
+        `Nadbytek vápníku (Ca): ${caPer1000.toFixed(2)} g / 1000 kcal (překračuje horní limit FEDIAF ${norms.maxCaPer1000.toFixed(2)} g).`
       );
       isCritical = true;
     }
@@ -631,7 +754,7 @@
     if (pPer1000 < norms.minPPer1000) {
       const missPct = Math.round(((norms.minPPer1000 - pPer1000) / norms.minPPer1000) * 100);
       mineralIssues.push(
-        `Nízký fosfor (P): ${pPer1000.toFixed(2)} g / 1000 kcal (chybí ${missPct} % do štěněcího minima FEDIAF ${norms.minPPer1000.toFixed(2)} g).`
+        `Nízký fosfor (P): ${pPer1000.toFixed(2)} g / 1000 kcal (chybí ${missPct} % do minima FEDIAF ${norms.minPPer1000.toFixed(2)} g).`
       );
       isCritical = true;
     }
@@ -643,11 +766,11 @@
       isCritical = true;
     } else if (ratio < norms.safeTargetMinRatio || ratio > norms.safeTargetMaxRatio) {
       mineralIssues.push(
-        `Poměr Ca:P na okraji tolerance (${ratio.toFixed(2)} : 1; doporučené ortopedické pásmo je ${norms.safeTargetMinRatio.toFixed(2).replace('.', ',')}–${norms.safeTargetMaxRatio.toFixed(2).replace('.', ',')} : 1).`
+        `Poměr Ca:P na okraji tolerance (${ratio.toFixed(2)} : 1; doporučené pásmo je ${norms.safeTargetMinRatio.toFixed(2).replace('.', ',')}–${norms.safeTargetMaxRatio.toFixed(2).replace('.', ',')} : 1).`
       );
     }
 
-    if (mainFood.highFat) {
+    if (mainFood.highFat && !norms.isAdult) {
       isCritical = true;
     }
 
@@ -656,7 +779,7 @@
       : 0;
 
     let severity = 'ok';
-    if (mainFood.isCooked) {
+    if (mainFood.isCooked && !norms.isAdult) {
       severity = isCritical ? 'danger' : 'warn';
     } else if (isCritical) {
       severity = 'danger';
@@ -685,6 +808,9 @@
 
   const WilliamEngine = Object.freeze({
     BIRTH_DATE_STR,
+    MEAL_SCHEDULES,
+    isAdultDog,
+    getAdultThresholdWeeks,
     parseLocalDate,
     getTodayLocalDate,
     diffCalendarDays,
