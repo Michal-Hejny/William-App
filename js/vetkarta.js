@@ -686,6 +686,41 @@
     return clean;
   }
 
+  async function patchActiveProfile(fieldsPatch) {
+    if (root.WilliamCloud) {
+      try {
+        await root.WilliamCloud.ensureSignedIn();
+      } catch (_) {
+        return null;
+      }
+    }
+    const current = getActiveProfile();
+    const targetId = root.WilliamCloud?.getActiveDogId?.() || current.id;
+    const merged = sanitizeProfile({ ...current, ...fieldsPatch, id: targetId });
+    const onlyPatched = {};
+    Object.keys(fieldsPatch || {}).forEach(k => {
+      if (merged[k] !== undefined) onlyPatched[k] = merged[k];
+    });
+    if (root.WilliamCloud) {
+      try {
+        await root.WilliamCloud.saveDogProfileAndFeeding(targetId, onlyPatched);
+      } catch (_) {
+        return null;
+      }
+    }
+    const idx = state.profiles.findIndex(p => p.id === targetId);
+    if (idx >= 0) {
+      state.profiles[idx] = merged;
+    } else {
+      state.profiles.push(merged);
+    }
+    if (initialized) {
+      renderAll();
+      root.WilliamApp?.onProfileChanged?.(getActiveProfile());
+    }
+    return merged;
+  }
+
   function getBackupData() {
     return {
       profiles: getProfiles(),
@@ -1549,9 +1584,7 @@
     const parsedAdult = parseFloat(String(rawAdultKg).replace(',', '.'));
     const targetAdultKg = (!Number.isNaN(parsedAdult) && parsedAdult >= 0 && parsedAdult <= 90) ? parsedAdult : 0;
 
-    const current = getActiveProfile();
-    const res = await saveProfile({
-      ...current,
+    const res = await patchActiveProfile({
       name,
       breed: document.getElementById('vp-breed').value.trim(),
       sex: document.getElementById('vp-sex-female').checked ? 'female' : 'male',
@@ -1594,9 +1627,7 @@
 
   async function handleSaveContacts(e) {
     e.preventDefault();
-    const current = getActiveProfile();
-    const res = await saveProfile({
-      ...current,
+    const res = await patchActiveProfile({
       vet: {
         clinicName: document.getElementById('vc-clinic').value.trim(),
         doctorName: document.getElementById('vc-doctor').value.trim(),
@@ -1637,9 +1668,7 @@
 
   async function handleSaveCare(e) {
     e.preventDefault();
-    const current = getActiveProfile();
-    const res = await saveProfile({
-      ...current,
+    const res = await patchActiveProfile({
       careNotes: {
         allergens: document.getElementById('vcare-allergens').value.trim(),
         reactionNotes: document.getElementById('vcare-reaction').value.trim(),

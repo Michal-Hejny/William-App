@@ -270,6 +270,25 @@ function isCallerMemberOfDog(dog) {
   return dog.ownerId === currentUser.uid || (Array.isArray(dog.memberIds) && dog.memberIds.includes(currentUser.uid));
 }
 
+let subcollectionsInitialPromise = null;
+let resolveSubcollectionsInitial = null;
+let subcollectionsSettled = { dogId: null, weighings: false, vetRecords: false };
+
+function resetSubcollectionsInitial(dogId) {
+  subcollectionsSettled = { dogId, weighings: false, vetRecords: false };
+  subcollectionsInitialPromise = new Promise(resolve => {
+    resolveSubcollectionsInitial = resolve;
+  });
+}
+
+function markSubcollectionsInitial() {
+  if (typeof resolveSubcollectionsInitial === 'function') {
+    const fn = resolveSubcollectionsInitial;
+    resolveSubcollectionsInitial = null;
+    fn();
+  }
+}
+
 async function autoJoinDogsIfNeeded(dogs) {
   if (!currentUser || !currentUser.emailVerified) return;
   for (const dog of dogs) {
@@ -283,6 +302,16 @@ async function autoJoinDogsIfNeeded(dogs) {
         memberIds: arrayUnion(currentUser.uid),
         updatedAt: serverTimestamp()
       });
+      const updatedMembers = Array.from(new Set([...cleanArray(dog.memberIds), currentUser.uid]));
+      dog.memberIds = updatedMembers;
+      const pubEntry = cloudState.dogsByQuery.publicAll.get(dog.id);
+      if (pubEntry) {
+        cloudState.dogsByQuery.publicAll.set(dog.id, { ...pubEntry, memberIds: updatedMembers });
+      }
+      const listEntry = cloudState.dogsList.find(d => d.id === dog.id);
+      if (listEntry) {
+        listEntry.memberIds = updatedMembers;
+      }
     } catch (err) {
       cloudState.joiningIds.delete(dog.id);
       console.warn('Auto-join retry deferred:', dog.id, err?.message || err);
@@ -324,11 +353,17 @@ async function declineDogInvite(dogId) {
 
 function subscribeActiveDogSubcollections(dogId) {
   clearUnsubs(unsubsActiveDog);
-  if (!currentUser || !dogId) return;
-  const activeDog = cloudState.dogsList.find(d => d.id === dogId);
-  if (!activeDog || !isCallerMemberOfDog(activeDog)) {
+  if (!currentUser || !dogId) {
+    markSubcollectionsInitial();
     return;
   }
+  const activeDog = cloudState.dogsList.find(d => d.id === dogId);
+  if (!activeDog || !isCallerMemberOfDog(activeDog)) {
+    markSubcollectionsInitial();
+    return;
+  }
+
+  resetSubcollectionsInitial(dogId);
 
   const weighPath = `dogs/${dogId}/weighings`;
   const unsubWeigh = onSnapshot(
@@ -340,9 +375,16 @@ function subscribeActiveDogSubcollections(dogId) {
         .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
       cloudState.weighings = list;
       window.WilliamApp?.onCloudWeighingsUpdated?.(dogId, list);
+      if (subcollectionsSettled.dogId === dogId) {
+        subcollectionsSettled.weighings = true;
+        if (subcollectionsSettled.vetRecords) markSubcollectionsInitial();
+      }
       setSyncStatus('synced');
     },
-    err => handleFirestoreError(err, OperationType.LIST, weighPath)
+    err => {
+      markSubcollectionsInitial();
+      handleFirestoreError(err, OperationType.LIST, weighPath);
+    }
   );
 
   const recPath = `dogs/${dogId}/vet_records`;
@@ -360,9 +402,16 @@ function subscribeActiveDogSubcollections(dogId) {
       });
       cloudState.vetRecords = grouped;
       window.WilliamVetKarta?.setCloudRecords?.(dogId, grouped);
+      if (subcollectionsSettled.dogId === dogId) {
+        subcollectionsSettled.vetRecords = true;
+        if (subcollectionsSettled.weighings) markSubcollectionsInitial();
+      }
       setSyncStatus('synced');
     },
-    err => handleFirestoreError(err, OperationType.LIST, recPath)
+    err => {
+      markSubcollectionsInitial();
+      handleFirestoreError(err, OperationType.LIST, recPath);
+    }
   );
 
   unsubsActiveDog.push(unsubWeigh, unsubRecs);
@@ -885,6 +934,9 @@ function stopAllListeners() {
   clearUnsubs(unsubsActiveDog);
   firstDogsReadyPromise = null;
   resolveFirstDogsReady = null;
+  markSubcollectionsInitial();
+  subcollectionsInitialPromise = null;
+  subcollectionsSettled = { dogId: null, weighings: false, vetRecords: false };
   cloudState.dogsByQuery = { publicAll: new Map(), member: new Map(), invited: new Map() };
   cloudState.pendingInvites = [];
   cloudState.dogsList = [];
@@ -936,6 +988,12 @@ async function ensureSignedIn() {
     await Promise.race([
       firstDogsReadyPromise,
       new Promise(resolve => setTimeout(resolve, 10000))
+    ]);
+  }
+  if (subcollectionsInitialPromise) {
+    await Promise.race([
+      subcollectionsInitialPromise,
+      new Promise(resolve => setTimeout(resolve, 4000))
     ]);
   }
   return auth.currentUser;

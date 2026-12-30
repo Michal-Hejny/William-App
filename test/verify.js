@@ -122,6 +122,326 @@ async function runTests() {
     await new Promise(resolve => server.close(resolve));
   }
 
+  console.log('5. Multi-device real-time cloud sync & non-clobber simulation...');
+  let esbuild = null;
+  try {
+    esbuild = require('esbuild');
+  } catch (_) {}
+  if (esbuild) {
+    const vm = require('vm');
+    const mockDb = new Map();
+    const listeners = new Set();
+
+    const cloneVal = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+    const nowTs = () => new Date().toISOString();
+
+    function applySentinel(val, prevVal) {
+      if (val && typeof val === 'object' && val.__op === 'serverTimestamp') return nowTs();
+      if (val && typeof val === 'object' && val.__op === 'arrayUnion') {
+        const base = Array.isArray(prevVal) ? [...prevVal] : [];
+        val.items.forEach(item => { if (!base.includes(item)) base.push(item); });
+        return base;
+      }
+      if (val && typeof val === 'object' && val.__op === 'arrayRemove') {
+        const base = Array.isArray(prevVal) ? [...prevVal] : [];
+        return base.filter(x => !val.items.includes(x));
+      }
+      if (Array.isArray(val)) return val.map(item => applySentinel(item, undefined));
+      if (val && typeof val === 'object') {
+        const out = {};
+        Object.keys(val).forEach(k => {
+          out[k] = applySentinel(val[k], prevVal && typeof prevVal === 'object' ? prevVal[k] : undefined);
+        });
+        return out;
+      }
+      return val;
+    }
+
+    function matchesQuery(ref, data) {
+      if (ref.kind === 'col') {
+        const docCol = ref.path.split('/').slice(0, -1).join('/');
+        if (docCol !== ref.colPath) return false;
+      }
+      if (ref.filters) {
+        for (const f of ref.filters) {
+          const v = data[f.field];
+          if (f.op === '==' && v !== f.val) return false;
+          if (f.op === 'array-contains' && (!Array.isArray(v) || !v.includes(f.val))) return false;
+        }
+      }
+      return true;
+    }
+
+    function makeSnap(target) {
+      if (target.kind === 'doc') {
+        const d = mockDb.get(target.path);
+        return {
+          id: target.path.split('/').pop(),
+          ref: target,
+          exists: () => Boolean(d),
+          data: () => (d ? cloneVal(d) : undefined)
+        };
+      }
+      const docs = [];
+      mockDb.forEach((data, p) => {
+        const docCol = p.split('/').slice(0, -1).join('/');
+        if (docCol === target.colPath && matchesQuery({ ...target, path: p }, data)) {
+          const ref = { kind: 'doc', path: p };
+          docs.push({ id: p.split('/').pop(), ref, exists: () => true, data: () => cloneVal(data) });
+        }
+      });
+      return { docs, empty: docs.length === 0, size: docs.length };
+    }
+
+    function notifyAll() {
+      Array.from(listeners).forEach(sub => {
+        sub.cb(makeSnap(sub.target));
+      });
+    }
+
+    const fbStubPlugin = {
+      name: 'mock-firebase',
+      setup(build) {
+        build.onResolve({ filter: /^firebase\/(app|auth|firestore)$/ }, args => ({ path: args.path, namespace: 'mock-fb' }));
+        build.onLoad({ filter: /.*/, namespace: 'mock-fb' }, args => {
+          if (args.path === 'firebase/app') {
+            return { contents: 'export const initializeApp = cfg => ({ cfg });', loader: 'js' };
+          }
+          if (args.path === 'firebase/auth') {
+            return {
+              contents: `
+                export const getAuth = () => globalThis.__MOCK_AUTH__;
+                export class GoogleAuthProvider {}
+                export const signInWithPopup = async () => ({ user: globalThis.__MOCK_AUTH__._triggerSignIn() });
+                export const signOut = async () => globalThis.__MOCK_AUTH__._triggerSignOut();
+                export const onAuthStateChanged = (auth, cb) => { auth._cb = cb; return () => { auth._cb = null; }; };
+              `,
+              loader: 'js'
+            };
+          }
+          return {
+            contents: `
+              const fs = globalThis.__MOCK_FS__;
+              export const getFirestore = () => fs;
+              export const collection = (_db, ...segs) => ({ kind: 'col', colPath: segs.join('/'), filters: [] });
+              export const doc = (_db, ...segs) => ({ kind: 'doc', path: segs.join('/') });
+              export const query = (col, ...filters) => ({ ...col, filters: [...(col.filters || []), ...filters] });
+              export const where = (field, op, val) => ({ field, op, val });
+              export const serverTimestamp = () => ({ __op: 'serverTimestamp' });
+              export const arrayUnion = (...items) => ({ __op: 'arrayUnion', items });
+              export const arrayRemove = (...items) => ({ __op: 'arrayRemove', items });
+              export const getDoc = async ref => fs.getDoc(ref);
+              export const getDocs = async q => fs.getDocs(q);
+              export const setDoc = async (ref, data) => fs.setDoc(ref, data);
+              export const updateDoc = async (ref, patch) => fs.updateDoc(ref, patch);
+              export const deleteDoc = async ref => fs.deleteDoc(ref);
+              export const onSnapshot = (target, cb) => fs.onSnapshot(target, cb);
+              export const writeBatch = () => fs.writeBatch();
+            `,
+            loader: 'js'
+          };
+        });
+      }
+    };
+
+    const built = await esbuild.build({
+      entryPoints: [path.join(__dirname, '..', 'js', 'cloud-client.js')],
+      bundle: true,
+      format: 'iife',
+      target: 'es2020',
+      write: false,
+      plugins: [fbStubPlugin]
+    });
+    const clientBundle = built.outputFiles[0].text;
+
+    const fsApi = {
+      getDoc: ref => makeSnap(ref),
+      getDocs: q => makeSnap(q),
+      setDoc: (ref, data) => {
+        mockDb.set(ref.path, applySentinel(data, undefined));
+        notifyAll();
+      },
+      updateDoc: (ref, patch) => {
+        const prev = mockDb.get(ref.path) || {};
+        const next = { ...prev };
+        Object.keys(patch).forEach(k => { next[k] = applySentinel(patch[k], prev[k]); });
+        mockDb.set(ref.path, next);
+        notifyAll();
+      },
+      deleteDoc: ref => {
+        mockDb.delete(ref.path);
+        notifyAll();
+      },
+      onSnapshot: (target, cb) => {
+        const sub = { target, cb };
+        listeners.add(sub);
+        Promise.resolve().then(() => { if (listeners.has(sub)) cb(makeSnap(target)); });
+        return () => listeners.delete(sub);
+      },
+      writeBatch: () => {
+        const ops = [];
+        return {
+          set: (ref, data) => ops.push(() => mockDb.set(ref.path, applySentinel(data, undefined))),
+          update: (ref, patch) => ops.push(() => {
+            const prev = mockDb.get(ref.path) || {};
+            const next = { ...prev };
+            Object.keys(patch).forEach(k => { next[k] = applySentinel(patch[k], prev[k]); });
+            mockDb.set(ref.path, next);
+          }),
+          delete: ref => ops.push(() => mockDb.delete(ref.path)),
+          commit: async () => { ops.forEach(fn => fn()); notifyAll(); }
+        };
+      }
+    };
+
+    function createDevice(userObj) {
+      const state = { dogs: [], activeId: null, weighings: [], records: {}, invites: [], catalogTick: 0 };
+      const authApi = {
+        currentUser: null,
+        _cb: null,
+        _triggerSignIn() { this.currentUser = userObj; this._cb?.(userObj); return userObj; },
+        _triggerSignOut() { this.currentUser = null; this._cb?.(null); }
+      };
+      const catalogClone = {
+        getBuiltInSeedSnapshot: () => Catalog.getBuiltInSeedSnapshot(),
+        syncCloudCatalog: () => { state.catalogTick += 1; },
+        resetToBuiltInCatalog: () => {}
+      };
+      const ctx = {
+        URL,
+        console,
+        setTimeout,
+        clearTimeout,
+        crypto: require('crypto').webcrypto,
+        document: { readyState: 'loading', addEventListener: () => {}, getElementById: () => null },
+        location: { href: 'https://michal-hejny.github.io/William-App/' },
+        __MOCK_AUTH__: authApi,
+        __MOCK_FS__: fsApi,
+        WilliamCatalog: catalogClone,
+        WilliamEngine: Engine,
+        WilliamVetKarta: {
+          createDefaultWilliamProfile: () => ({ id: 'dog-william', name: 'William I. Magic Heart von Diamond', breed: 'Jezevčík', sex: 'male', neutered: false, birthDate: '2026-08-31', vet: {}, vetEdited: false, emergencyContacts: [{ name: '', role: '', phone: '' }, { name: '', role: '', phone: '' }], careNotes: { allergens: '', reactionNotes: '', dietRestrictions: '', temperament: '' } }),
+          sanitizeProfile: p => p,
+          setCloudProfiles: (list, activeId) => { state.dogs = list; state.activeId = activeId; },
+          setCloudRecords: (dogId, grp) => { state.records[dogId] = grp; }
+        },
+        WilliamApp: {
+          showToast: () => {},
+          onAuthStateUpdated: () => {},
+          onCloudCatalogUpdated: () => {},
+          onCloudDogsUpdated: (list, activeId) => { state.dogs = list; state.activeId = activeId; },
+          onCloudInvitesUpdated: invs => { state.invites = invs; },
+          onCloudWeighingsUpdated: (_dogId, list) => { state.weighings = list; },
+          onCloudSignedOut: () => { state.dogs = []; state.weighings = []; state.records = {}; },
+          openFeedingRegimeOnboarding: () => {}
+        }
+      };
+      ctx.window = ctx;
+      ctx.self = ctx;
+      ctx.top = ctx;
+      ctx.globalThis = ctx;
+      vm.runInNewContext(clientBundle, ctx);
+      ctx.window.WilliamCloud.init();
+      return { cloud: ctx.window.WilliamCloud, state, authApi };
+    }
+
+    const flush = () => new Promise(r => setTimeout(r, 30));
+    const devA = createDevice({ uid: 'uid-admin', email: 'tvormoudre@gmail.com', emailVerified: true, displayName: 'Michal', providerData: [] });
+    const devB = createDevice({ uid: 'uid-friend', email: 'kamarad@example.cz', emailVerified: true, displayName: 'Kamarád', providerData: [] });
+
+    await devA.cloud.ensureSignedIn();
+    await flush();
+    assert.ok(mockDb.has('app_meta/bootstrap'), 'Admin sign-in must bootstrap app_meta/bootstrap');
+    assert.ok(mockDb.has('dogs/dog-william'), 'Admin sign-in must bootstrap dog-william');
+    assert.ok(mockDb.has('catalog_brands/yoggies') && mockDb.has('catalog_brands/supp_yoggies'), 'Catalog brands must be seeded without collision');
+
+    // Device B signs in -> auto-joins William in-memory synchronously and subscribes to subcollections
+    await devB.cloud.ensureSignedIn();
+    await flush();
+    assert.ok(devB.state.dogs.some(d => d.id === 'dog-william'), 'Device B must see dog-william');
+    assert.ok(mockDb.get('dogs/dog-william').memberIds.includes('uid-friend'), 'Device B must auto-join dog-william memberIds');
+    assert.strictEqual(devB.state.weighings.length, 2, 'Device B must immediately receive initial weighings after auto-join');
+
+    // Device A writes feeding regime + chipNumber + vet phone
+    await devA.cloud.saveDogProfileAndFeeding('dog-william', {
+      chipNumber: '900111222333444',
+      vet: { clinicName: 'Vet Praha', doctorName: 'MVDr. Test', phone: '+420123456789', address: 'Ulice 1', notes: '' },
+      feeding: {
+        ...devA.cloud.defaultFeedingConfig(),
+        selectedBase: 'main_varna_kureci',
+        selectedTopper: 'pastika_losos',
+        topperMode: 'half',
+        mealSchedule: '3x_35_35_30',
+        mealType: 'lunch',
+        bcsOffset: 0.1,
+        boost15: true,
+        enabledSupplements: { yoggies_lososovy_olej: true },
+        suppTiming: { yoggies_lososovy_olej: 'dn' },
+        selectedPackSizeByBase: { main_varna_kureci: 650 },
+        openContainers: [{ id: 'oc-1', name: 'Paštika losos', openedAtMs: Date.now(), shelfLifeHours: 48 }],
+        suppChecks: { date: '2026-12-30', byId: { canislab_movement_junior: true } }
+      }
+    });
+    await flush();
+    const wOnB = devB.state.dogs.find(d => d.id === 'dog-william');
+    assert.strictEqual(wOnB.feeding.selectedBase, 'main_varna_kureci', 'Feeding change must propagate to Device B');
+    assert.strictEqual(wOnB.feeding.mealSchedule, '3x_35_35_30', 'Meal schedule must propagate to Device B');
+    assert.strictEqual(wOnB.feeding.suppChecks.byId.canislab_movement_junior, true, 'Supplement check must propagate to Device B');
+
+    // Device B patches ONLY careNotes (must NOT clobber chipNumber, vet, or feeding!)
+    await devB.cloud.saveDogProfileAndFeeding('dog-william', {
+      careNotes: { allergens: 'Kuřecí kůže', reactionNotes: '', dietRestrictions: '', temperament: '' }
+    });
+    await flush();
+    const wOnA = devA.state.dogs.find(d => d.id === 'dog-william');
+    assert.strictEqual(wOnA.careNotes.allergens, 'Kuřecí kůže', 'Allergens edit on Device B must propagate to Device A');
+    assert.strictEqual(wOnA.chipNumber, '900111222333444', 'Partial patch must preserve chipNumber');
+    assert.strictEqual(wOnA.vet.phone, '+420123456789', 'Partial patch must preserve vet.phone');
+    assert.strictEqual(wOnA.feeding.selectedBase, 'main_varna_kureci', 'Partial patch must preserve feeding.selectedBase');
+
+    // Weighings & all 4 VetKarta record types propagate bidirectionally
+    await devB.cloud.upsertWeighing('dog-william', { id: 'w_2026-12-30', date: '2026-12-30', weight: 2.35, note: 'Z mobilu' });
+    await devB.cloud.upsertVetRecord('dog-william', 'vaccinations', { id: 'vac-1', title: 'Vzteklina', date: '2026-12-10', nextDate: '2027-12-10' });
+    await devA.cloud.upsertVetRecord('dog-william', 'dewormings', { id: 'dew-1', subtype: 'deworming', product: 'Milbemax', date: '2026-12-01' });
+    await devB.cloud.upsertVetRecord('dog-william', 'medications', { id: 'med-1', name: 'Probican', startDate: '2026-12-15', active: true });
+    await devA.cloud.upsertVetRecord('dog-william', 'vetVisits', { id: 'vis-1', title: 'Kontrola', date: '2026-12-20', weightKg: 2.3 });
+    await flush();
+    assert.strictEqual(devA.state.weighings.length, 3, 'Weighing added on Device B must appear on Device A');
+    assert.strictEqual(devA.state.records['dog-william'].vaccinations.length, 1, 'Vaccination must propagate to Device A');
+    assert.strictEqual(devB.state.records['dog-william'].dewormings.length, 1, 'Deworming must propagate to Device B');
+    assert.strictEqual(devA.state.records['dog-william'].medications.length, 1, 'Medication must propagate to Device A');
+    assert.strictEqual(devB.state.records['dog-william'].vetVisits.length, 1, 'Vet visit must propagate to Device B');
+    await devA.cloud.deleteWeighing('dog-william', 'w_2026-12-30');
+    await flush();
+    assert.strictEqual(devB.state.weighings.length, 2, 'Weighing delete on Device A must propagate to Device B');
+
+    // Catalog expansion propagates to both devices
+    const tickBefore = devB.state.catalogTick;
+    await devA.cloud.upsertCatalogBrand({ name: 'Brit Care', kind: 'food', country: 'ČR', qualityTier: 'holistic-superpremium' });
+    await flush();
+    assert.ok(devB.state.catalogTick > tickBefore, 'Catalog brand addition must propagate to Device B');
+
+    // Multi-dog invite_only + ':'-delimited /dog_invites + atomic acceptDogInvite
+    const rexId = await devA.cloud.createDogWithRegime({ name: 'Rex', birthDate: '2025-05-01', joinPolicy: 'invite_only' }, { date: '2026-12-30', weight: 14.5 });
+    await devA.cloud.updateDogSharing(rexId, { joinPolicy: 'invite_only', invitedEmails: ['kamarad@example.cz'] });
+    await flush();
+    assert.ok(mockDb.has(`dog_invites/${rexId}:kamarad@example.cz`), 'Invite must use ":" delimiter');
+    assert.strictEqual(devB.state.invites.length, 1, 'Device B must receive pending invite');
+    await devB.cloud.acceptDogInvite(rexId);
+    await flush();
+    assert.ok(!mockDb.has(`dog_invites/${rexId}:kamarad@example.cz`), 'Invite doc must be consumed atomically on accept');
+    assert.ok(devB.state.dogs.some(d => d.id === rexId), 'Device B must now see shared invite_only dog Rex');
+
+    // Revocation: switching William to invite_only removes Device B from memberIds
+    await devA.cloud.updateDogSharing('dog-william', { joinPolicy: 'invite_only', invitedEmails: [] });
+    await flush();
+    const williamMembersAfter = mockDb.get('dogs/dog-william').memberIds;
+    assert.deepStrictEqual([...williamMembersAfter], ['uid-admin'], 'Switching to invite_only must revoke prior open-access members');
+    assert.ok(!devB.state.dogs.some(d => d.id === 'dog-william'), 'Revoked Device B must no longer see dog-william');
+  } else {
+    console.log('  (skipped VM bundle build — esbuild not installed)');
+  }
+
   console.log('ALL TESTS PASSED');
 }
 

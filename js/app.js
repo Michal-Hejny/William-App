@@ -235,36 +235,77 @@
   }
 
   let pendingSignInSave = false;
+  let preAuthBaseline = null;
+  let feedingSaveTimer = null;
+  let inFlightFeedingSaves = 0;
+  let lastCloudDogId = null;
+
+  async function commitFeedingSnapshot(activeDogId, snapshot) {
+    inFlightFeedingSaves += 1;
+    try {
+      await window.WilliamCloud.saveDogProfileAndFeeding(activeDogId, {
+        feeding: snapshot
+      });
+      storagePersistent = true;
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      inFlightFeedingSaves = Math.max(0, inFlightFeedingSaves - 1);
+    }
+  }
+
+  async function flushPendingFeedingSave() {
+    if (feedingSaveTimer) {
+      clearTimeout(feedingSaveTimer);
+      feedingSaveTimer = null;
+    }
+    if (!window.WilliamCloud?.getCurrentUser?.()) return false;
+    const activeDogId = window.WilliamCloud.getActiveDogId() || getActiveDogProfile().id;
+    if (!activeDogId) return false;
+    return commitFeedingSnapshot(activeDogId, serializeFeedingState());
+  }
+
   async function saveStateToCloud(promptSignIn = true) {
     if (!window.WilliamCloud) return false;
     if (!window.WilliamCloud.getCurrentUser()) {
       if (!promptSignIn || pendingSignInSave) return false;
       const pendingSnapshot = serializeFeedingState();
+      const base = preAuthBaseline || pendingSnapshot;
+      const touchedPatch = {};
+      Object.keys(pendingSnapshot).forEach(k => {
+        if (JSON.stringify(pendingSnapshot[k]) !== JSON.stringify(base[k])) {
+          touchedPatch[k] = pendingSnapshot[k];
+        }
+      });
       pendingSignInSave = true;
       try {
         await window.WilliamCloud.ensureSignedIn();
-        applyFeedingConfig(pendingSnapshot);
+        const cloudBaseline = serializeFeedingState();
+        const mergedFeeding = { ...cloudBaseline, ...touchedPatch };
+        if (Object.keys(touchedPatch).length === 0) {
+          return true;
+        }
+        applyFeedingConfig(mergedFeeding);
         renderBrandControls();
         populateBaseFoodSelect();
         populateTopperSelect();
         updateUI();
+        const activeDogId = window.WilliamCloud.getActiveDogId() || getActiveDogProfile().id;
+        if (!activeDogId) return false;
+        return await commitFeedingSnapshot(activeDogId, serializeFeedingState());
       } catch (_) {
         return false;
       } finally {
         pendingSignInSave = false;
       }
     }
-    const activeDogId = window.WilliamCloud.getActiveDogId() || getActiveDogProfile().id;
-    if (!activeDogId) return false;
-    try {
-      await window.WilliamCloud.saveDogProfileAndFeeding(activeDogId, {
-        feeding: serializeFeedingState()
-      });
-      storagePersistent = true;
-      return true;
-    } catch (_) {
-      return false;
-    }
+    if (feedingSaveTimer) clearTimeout(feedingSaveTimer);
+    feedingSaveTimer = setTimeout(() => {
+      feedingSaveTimer = null;
+      flushPendingFeedingSave();
+    }, 100);
+    return true;
   }
 
   function saveStateToLocalStorage() {
@@ -2373,8 +2414,15 @@
       },
       onCloudDogsUpdated(dogs, activeId) {
         renderHeaderDogSwitcher(dogs, activeId);
+        const activeChanged = activeId !== lastCloudDogId;
+        lastCloudDogId = activeId;
+        if (activeChanged && feedingSaveTimer) {
+          clearTimeout(feedingSaveTimer);
+          feedingSaveTimer = null;
+        }
         const activeDog = (dogs || []).find(d => d.id === activeId);
-        if (activeDog && activeDog.feeding) {
+        const hasPendingLocalFeeding = !activeChanged && (feedingSaveTimer !== null || inFlightFeedingSaves > 0);
+        if (activeDog && activeDog.feeding && !hasPendingLocalFeeding) {
           applyFeedingConfig(activeDog.feeding);
         }
         renderBrandControls();
@@ -2428,6 +2476,11 @@
         updateUI();
       },
       onCloudSignedOut() {
+        if (feedingSaveTimer) {
+          clearTimeout(feedingSaveTimer);
+          feedingSaveTimer = null;
+        }
+        lastCloudDogId = null;
         const inviteBanner = document.getElementById('auth-alert-banner');
         if (inviteBanner && inviteBanner.dataset.inviteBanner === '1') {
           inviteBanner.hidden = true;
@@ -2448,7 +2501,10 @@
         appState.boost15 = false;
         appState.enabledSupplements = {};
         appState.suppTiming = {};
+        appState.selectedPackSizeByBase = {};
         appState.openContainers = [];
+        appState.suppChecks = createFreshSuppChecks(Engine.getTodayLocalDate());
+        preAuthBaseline = JSON.parse(JSON.stringify(serializeFeedingState()));
         renderHeaderDogSwitcher([], null);
         if (VetKarta?.setCloudProfiles) {
           VetKarta.setCloudProfiles([VetKarta.createDefaultWilliamProfile()], VetKarta.DEFAULT_PROFILE_ID);
@@ -2458,6 +2514,7 @@
         populateTopperSelect();
         updateUI();
       },
+      flushPendingFeedingSave,
       getWeightSummary() {
         const dogMeta = getActiveDogMeta();
         const todayStr = Engine.getTodayLocalDate();
@@ -2499,6 +2556,7 @@
 
   function initApp() {
     loadStateFromLocalStorage();
+    preAuthBaseline = JSON.parse(JSON.stringify(serializeFeedingState()));
     renderBrandControls();
     populateBaseFoodSelect();
     populateTopperSelect();
